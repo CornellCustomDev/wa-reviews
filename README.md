@@ -73,3 +73,19 @@ When contributing to this project:
 2. Follow established coding standards and patterns
 3. Submit pull requests for review
 
+
+## Deployment
+
+`main` does not track `vendor/` or `public/build`. 
+
+For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. The [build-branch.yml](.github/workflows/build-branch.yml) workflow updates `build` on every push to `main` using these steps:
+
+```bash
+git merge --no-ff --no-commit origin/main
+composer install --no-dev --optimize-autoloader
+npm ci
+npm run build
+git add -f vendor public/build
+```
+
+These same commands can be used to refresh `build` by hand.

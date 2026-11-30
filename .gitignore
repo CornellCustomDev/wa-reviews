@@ -1,12 +1,12 @@
 /.phpunit.cache
 /node_modules
-#/public/build
+/public/build
 /public/hot
 /public/storage
 /storage/*.key
 /storage/pail
 /storage/eval-report*.md
-#/vendor
+/vendor
 .env
 .env.backup
 .env.production
