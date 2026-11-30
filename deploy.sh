@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# Git-pull deploy for servers without a build step.
+# `main` does not track vendor/ or public/build, so this server must be checked
+# out on the `build` branch, which keeps those artifacts committed.
+
 # We need to force the PHP version, otherwise it uses the system default PHP version
 PHP="/usr/local/bin/ea-php83"
 
@@ -100,6 +104,9 @@ fi
 if [ $git ]; then
   echo "Running git pull..."
   git pull || exit 1
+  if [ ! -f vendor/autoload.php ] || [ ! -f public/build/manifest.json ]; then
+    die "Missing vendor/ or public/build. Deploy from the 'build' branch, which commits these artifacts."
+  fi
 fi
 if [ $migrate ]; then
   echo "Running artisan migrate..."

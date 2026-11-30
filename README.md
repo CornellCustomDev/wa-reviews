@@ -73,3 +73,15 @@ When contributing to this project:
 2. Follow established coding standards and patterns
 3. Submit pull requests for review
 
+
+## Deployment
+
+`main` does not track `vendor/` or `public/build`. Build them with:
+
+```bash
+composer install --no-dev --optimize-autoloader
+npm ci
+npm run build
+```
+
+For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. To refresh it, merge `main` into `build`, run the build commands above, and commit the regenerated artifacts with `git add -f vendor public/build`.
