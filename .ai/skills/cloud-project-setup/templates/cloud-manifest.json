@@ -1,6 +1,5 @@
 {
     "application": "my-app",
-    "organization": "my-organization",
     "repository": "CornellCustomDev/my-app",
     "region": "us-east-2",
     "php": "8.5",
@@ -16,29 +15,37 @@
         "production": {
             "branch": "main",
             "pushToDeploy": false,
+            "vanityDomain": "my-app-prod",
             "hibernation": true,
             "appSize": "flex-512mb",
             "databaseSchema": "production",
-            "managedQueue": true,
+            "managedQueue": { "name": "default", "size": "mq.flex.256mb", "scaleToZero": true },
+            "storage": [
+                { "bucket": "my-app-production-public", "visibility": "public", "disk": "public" }
+            ],
             "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-            "variables": ["APP_KEY", "APP_NAME", "SESSION_DRIVER"]
+            "variables": ["APP_KEY", "APP_NAME", "APP_URL", "SESSION_DRIVER"]
         },
         "staging": {
             "branch": "main",
             "pushToDeploy": true,
+            "vanityDomain": "my-app-staging",
             "hibernation": true,
             "appSize": "flex-512mb",
             "databaseSchema": "dev",
-            "managedQueue": true,
+            "managedQueue": { "name": "default", "size": "mq.flex.256mb", "scaleToZero": true },
+            "storage": [
+                { "bucket": "my-app-staging-public", "visibility": "public", "disk": "public" }
+            ],
             "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"],
+            "variables": ["APP_KEY", "APP_NAME", "APP_URL", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"],
             "preview": {
                 "autoDeploy": true,
                 "deleteOnMergeOrClose": true,
                 "compute": "new-scale-to-zero",
                 "database": "shared",
                 "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-                "variables": ["APP_NAME", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"]
+                "variables": ["APP_NAME", "APP_URL", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"]
             }
         }
     }

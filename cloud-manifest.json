@@ -19,7 +19,10 @@
             "hibernation": true,
             "appSize": "flex-512mb",
             "databaseSchema": "production",
-            "managedQueue": true,
+            "managedQueue": { "name": "default", "size": "mq.flex.256mb" },
+            "storage": [
+                { "bucket": "wa-reviews-production-public", "visibility": "public", "disk": "public" }
+            ],
             "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
             "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "LDAP_USER", "CU_AUTH_IDENTITY_MANAGER"]
         },
@@ -30,7 +33,10 @@
             "hibernation": true,
             "appSize": "flex-512mb",
             "databaseSchema": "dev",
-            "managedQueue": true,
+            "managedQueue": { "name": "default", "size": "mq.flex.256mb" },
+            "storage": [
+                { "bucket": "wa-reviews-staging-public", "visibility": "public", "disk": "public" }
+            ],
             "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
             "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "LDAP_USER", "CU_AUTH_IDENTITY_MANAGER", "REQUIRE_CU_AUTH", "APP_TESTERS_FIELD", "APP_TESTERS"]
         }
