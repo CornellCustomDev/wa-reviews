@@ -76,12 +76,16 @@ When contributing to this project:
 
 ## Deployment
 
-`main` does not track `vendor/` or `public/build`. Build them with:
+`main` does not track `vendor/` or `public/build`. 
+
+For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. The [build-branch.yml](`.github/workflows/build-branch.yml`) workflow updates `build` on every push to `main` using these steps:
 
 ```bash
+git merge --no-ff --no-commit origin/main
 composer install --no-dev --optimize-autoloader
 npm ci
 npm run build
+git add -f vendor public/build
 ```
 
-For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. The `Refresh build branch` GitHub workflow (`.github/workflows/build-branch.yml`) updates it on every push to `main`: it merges `main` into `build`, runs the build commands above, and commits the regenerated artifacts. It needs the `FLUX_USERNAME` and `FLUX_LICENSE_KEY` repository secrets. To refresh `build` by hand, do the same steps and stage the artifacts with `git add -f vendor public/build`.
+These same commands can be used to refresh `build` by hand.
