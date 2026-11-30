@@ -31,9 +31,38 @@ composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 # variables, and Laravel's .env loader only fills in a ${NAME} reference from a
 # name defined above it. Move the lines holding references to the end, so a
 # variable like LDAP_PASS=${MY_APP_LDAP_PASS} gets its secret when
-# `php artisan optimize` caches the config below.
+# `php artisan optimize` caches the config below. Entries move whole, so a
+# quoted value spanning several lines (a PEM key, say) stays intact.
 if [ -f .env ] && grep -q '\${' .env; then
-    { grep -v '\${' .env || true; grep '\${' .env || true; } > .env.reordered
+    awk '
+        function closes(s, q, start,    i, c) {
+            for (i = start; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (q == "\"" && c == "\\") { i++; continue }
+                if (c == q) { return 1 }
+            }
+            return 0
+        }
+        function finish() {
+            if (entry == "") { return }
+            if (hasref) { refs = refs entry } else { plain = plain entry }
+            entry = ""; hasref = 0
+        }
+        {
+            if (open == "") {
+                finish()
+                if (match($0, /^[ \t]*(export[ \t]+)?[A-Za-z_][A-Za-z0-9_.]*[ \t]*=[ \t]*/)) {
+                    first = substr($0, RLENGTH + 1, 1)
+                    if ((first == "\"" || first == "\047") && !closes($0, first, RLENGTH + 2)) { open = first }
+                }
+            } else if (closes($0, open, 1)) {
+                open = ""
+            }
+            entry = entry $0 "\n"
+            if (index($0, "${") > 0) { hasref = 1 }
+        }
+        END { finish(); printf "%s%s", plain, refs }
+    ' .env > .env.reordered
     mv .env.reordered .env
 fi
 
