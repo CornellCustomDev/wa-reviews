@@ -27,6 +27,16 @@ fi
 
 composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
+# Cloud writes the environment's attached secrets at the end of .env, after its
+# variables, and Laravel's .env loader only fills in a ${NAME} reference from a
+# name defined above it. Move the lines holding references to the end, so a
+# variable like LDAP_PASS=${MY_APP_LDAP_PASS} gets its secret when
+# `php artisan optimize` caches the config below.
+if [ -f .env ] && grep -q '\${' .env; then
+    { grep -v '\${' .env || true; grep '\${' .env || true; } > .env.reordered
+    mv .env.reordered .env
+fi
+
 # SAML keys for cornell-custom-dev/laravel-cu-auth. When the stable service
 # provider keys are supplied (base64-encoded PEM files, exported by the build
 # command), restore them first so generate-keys keeps them and only downloads

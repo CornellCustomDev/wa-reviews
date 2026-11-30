@@ -100,13 +100,19 @@ The queue needs `aws/aws-sdk-php` (Object storage below pulls it in too), which 
 
 Secrets are shared across the organization, so reuse an existing one before creating another. List them with `cloud secret:list --json -n`. Give a new secret a `notes` value naming the projects that use it.
 
-A secret reaches the app through a variable that references it by name, for example `MAIL_PASSWORD=${MAILTRAP_PASSWORD_ELW234}`. The build secrets need no variable: the build command exports them for `scripts/cloud-build.sh`.
+Cloud writes each attached secret into the environment's `.env` under its own name, so a secret named for the key the app reads (`CORNELL_AI_GATEWAY_API_KEY`) needs no variable at all. Never add a variable with the same name as an attached secret, such as `CORNELL_AI_GATEWAY_API_KEY=${CORNELL_AI_GATEWAY_API_KEY}`: a custom variable takes precedence over a secret, so the app gets the literal text `${CORNELL_AI_GATEWAY_API_KEY}`.
+
+When the secret's name differs from the key the app reads (an app-specific or shared secret), add a variable that references it, for example `LDAP_PASS=${WA_REVIEWS_LDAP_PASS}` or `MAIL_PASSWORD=${MAILTRAP_PASSWORD_ELW234}`. Cloud writes the secrets after the variables, and the `.env` loader only fills in a reference from a name defined above it, so `scripts/cloud-build.sh` moves the reference lines to the end before caching the config. A project whose build script predates that step gets the literal `${...}` text instead.
+
+The build secrets need no variable: the build command exports them for `scripts/cloud-build.sh`.
+
+To check a secret reached the app without printing it, run `cloud tinker {environment-id}` with code that reports whether the config value is set, its length, and whether it still contains `${`.
 
 **Variables**
 
 | Group | Keys | Include when |
 | --- | --- | --- |
-| Core | `APP_KEY`, `APP_NAME`, `APP_URL` (the environment's vanity domain), `SESSION_DRIVER` | always |
+| Core | `APP_KEY`, `APP_NAME`, `APP_URL` (the environment's vanity domain), `SESSION_DRIVER` (`database`; Cloud sets `cookie` otherwise, which is too small for a SAML login session) | always |
 | Non-production | `APP_ENV`, `APP_DEBUG` | every environment except `production` |
 | Mail | `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | the app sends mail |
 | SSO | `SAML_IDP_BASEURL`, `SAML_METADATA_URL_CORNELL`, `SAML_METADATA_URL_WEILL`, and optionally `SAML_IDP_SELECTION`, `SAML_IDP_SELECTION_VIEW` | the project requires `cornell-custom-dev/laravel-cu-auth` |
