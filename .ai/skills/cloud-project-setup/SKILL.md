@@ -34,7 +34,7 @@ These are defaults. Every one is a choice the project can drop or change.
 - Region `us-east-2`, so applications can share resources later.
 - PHP 8.5, Node 24, one `flex-512mb` App instance, hibernation on. Check that the project's `composer.json` PHP constraint and `composer.lock` allow 8.5; if they don't, raise it with the user.
 - Deploy command: `php artisan migrate --force`. Leave it empty when the project has no database.
-- Vanity domains follow `{app}-prod`, `{app}-staging` and, when used, `{app}-test`.
+- Vanity domains follow `{app}-prod`, `{app}-staging` and, when used, `{app}-test`. Cloud gives a new environment a domain with a random suffix (`{app}-staging-wzvuhi`), so set each one with `cloud environment:vanity-domain {environment} --name={app}-staging -n --force` and set `APP_URL` to match. A domain can change only once every 30 minutes and takes effect on the next deploy, so set it before the first deploy and leave out `--deploy` while the build isn't ready.
 
 **Build command**: Cloud lets the build command itself read the environment's variables and secrets, but not the scripts it runs, so the command exports what `scripts/cloud-build.sh` needs before calling it:
 
@@ -58,9 +58,11 @@ Without the `export`, the script sees empty values, skips Composer authenticatio
 
 Use one pair per application unless the user wants separate keys per environment. Without the secrets the script falls back to generating a new pair on each build, which is only acceptable for an environment that isn't registered with an IdP.
 
-**Database**: one `laravel_mysql` cluster per application (`mysql-flex-512mb`, named after the app with underscores) with two schemas, `production` and `dev`. Non-production environments share `dev`. Cloud injects the `DB_*` variables, so don't set them.
+**Database**: one `laravel_mysql` cluster per application (`mysql-flex-512mb`, named after the app with underscores), shared by all its environments, with two schemas, `production` and `dev`. Non-production environments share `dev`. Create the cluster with `--create-default-database=false` and add the two schemas, keep it private (`--is-public=false`), and leave scheduled snapshots on. Cloud injects the `DB_*` variables, so don't set them.
 
-**Queue**: a managed queue on every environment by default. The user can opt out, for example when the app will never queue work. The queue needs `aws/aws-sdk-php`, which a project won't have at the start: with the user's approval, run `composer require aws/aws-sdk-php` and get `composer.json` and `composer.lock` onto the deployed branch before the first deploy. Skip the package when the user opts out of the queue.
+**Queue**: a managed queue named `default` on every environment, at the smallest Flex size (`mq.flex.256mb`) with its workers scaling to zero when idle. Recommend that unless the app's design clearly needs something else, for example jobs that must keep their own driver or run longer than a Flex worker's 90-second shutdown window. The user can also opt out when the app never queues work. A managed queue sets `QUEUE_CONNECTION=cloud`, so every job dispatched without an explicit connection moves to it, including jobs that used the `database` driver locally; don't set `QUEUE_CONNECTION` as a variable.
+
+The queue needs `aws/aws-sdk-php` (Object storage below pulls it in too), which a project won't have at the start: with the user's approval, add it and get `composer.json` and `composer.lock` onto the deployed branch first. Cloud reads the lock file at deploy time, so the queue can only be created after a deploy whose lock file has the SDK. The Cloud CLI can't create one in this organization (v0.7.2 always sends a visibility timeout, which needs an entitlement the organization doesn't have), so have the user add it in the dashboard: the environment's canvas, **Add compute** > **Managed queue**. Skip the package when the user opts out of the queue.
 
 **Preview environments**: optional, and off unless the user asks. The organization's plan allows one preview automation across all applications, so check with the user that it is free before planning one. When used, the automation targets `staging`, so a pull request against `main` gets its own environment.
 
@@ -79,7 +81,12 @@ Use one pair per application unless the user wants separate keys per environment
 - The Cloud CLI has no commands for preview automations. The user sets one up in the dashboard under the `staging` environment's Settings > Preview environments; give them the settings and the variable and secret names from the manifest.
 - Record the automation under `preview` in the `staging` entry of the manifest. Leave the block out when previews aren't used.
 
-**Object storage**: only when the app stores files. It needs `league/flysystem-aws-s3-v3`.
+**Object storage**: only when the app stores files. Search `app/` for `Storage::disk(` and `->store(` to find out, and which disks it uses. It needs `league/flysystem-aws-s3-v3` (`composer require league/flysystem-aws-s3-v3 "^3.0" --with-all-dependencies`), on the deployed branch before the first deploy.
+
+- Buckets are Cloudflare R2, where visibility is per bucket, not per file. Create one bucket per environment for each visibility the app uses: a public bucket named `{app}-{environment}-public` for `Storage::disk('public')`, and a private one named `{app}-{environment}-private` for the default disk.
+- `cloud bucket:create --name={app}-production-public --visibility=public --jurisdiction=default --key-name={app}-production-public-app --key-permission=read_write --json -n`. The key name is required.
+- The CLI can't attach a bucket to an environment, so have the user attach each one in the dashboard, giving the public bucket the disk name `public` and making the private bucket the default disk.
+- Record the buckets under `storage` in each environment of the manifest.
 
 **Organization secrets**
 
@@ -93,13 +100,19 @@ Use one pair per application unless the user wants separate keys per environment
 
 Secrets are shared across the organization, so reuse an existing one before creating another. List them with `cloud secret:list --json -n`. Give a new secret a `notes` value naming the projects that use it.
 
-A secret reaches the app through a variable that references it by name, for example `MAIL_PASSWORD=${MAILTRAP_PASSWORD_ELW234}`. The build secrets need no variable: the build command exports them for `scripts/cloud-build.sh`.
+Cloud writes each attached secret into the environment's `.env` under its own name, so a secret named for the key the app reads (`CORNELL_AI_GATEWAY_API_KEY`) needs no variable at all. Never add a variable with the same name as an attached secret, such as `CORNELL_AI_GATEWAY_API_KEY=${CORNELL_AI_GATEWAY_API_KEY}`: a custom variable takes precedence over a secret, so the app gets the literal text `${CORNELL_AI_GATEWAY_API_KEY}`.
+
+When the secret's name differs from the key the app reads (an app-specific or shared secret), add a variable that references it, for example `LDAP_PASS=${WA_REVIEWS_LDAP_PASS}` or `MAIL_PASSWORD=${MAILTRAP_PASSWORD_ELW234}`. Cloud writes the secrets after the variables, and the `.env` loader only fills in a reference from a name defined above it, so `scripts/cloud-build.sh` moves the reference lines to the end before caching the config. A project whose build script predates that step gets the literal `${...}` text instead.
+
+The build secrets need no variable: the build command exports them for `scripts/cloud-build.sh`.
+
+To check a secret reached the app without printing it, run `cloud tinker {environment-id}` with code that reports whether the config value is set, its length, and whether it still contains `${`.
 
 **Variables**
 
 | Group | Keys | Include when |
 | --- | --- | --- |
-| Core | `APP_KEY`, `APP_NAME`, `SESSION_DRIVER` | always |
+| Core | `APP_KEY`, `APP_NAME`, `APP_URL` (the environment's vanity domain), `SESSION_DRIVER` (`database`; Cloud sets `cookie` otherwise, which is too small for a SAML login session) | always |
 | Non-production | `APP_ENV`, `APP_DEBUG` | every environment except `production` |
 | Mail | `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | the app sends mail |
 | SSO | `SAML_IDP_BASEURL`, `SAML_METADATA_URL_CORNELL`, `SAML_METADATA_URL_WEILL`, and optionally `SAML_IDP_SELECTION`, `SAML_IDP_SELECTION_VIEW` | the project requires `cornell-custom-dev/laravel-cu-auth` |
@@ -107,23 +120,41 @@ A secret reaches the app through a variable that references it by name, for exam
 
 Cloud is expected to give each new environment its own `APP_KEY`. After creating an environment, check that the key is among its variables, and don't set or replace it when it is.
 
+## Before you start
+
+- **Cloud CLI and PHP.** The Cloud CLI needs PHP 8.4 or later. In a project pinned to an older PHP, Flock's shim runs the CLI on that version and it fails its platform check. Run it from the project directory with a newer PHP binary, for example `"$HOME/Library/Application Support/Flock/php/8.5/bin/php" ~/.composer/vendor/laravel/cloud-cli/builds/cloud <command>`. Don't run it from another directory: `deploy` needs the project's Git remote and `managed-queue:create` reads its `composer.json`. Moving the project to PHP 8.5 (the standard) avoids this.
+- **GitHub authorization.** `application:create` fails with "Missing GitHub authorization for the token creator" when the Cloud user who created the CLI token hasn't connected GitHub to their own Cloud account, even if the organization can already see the repository. The user fixes it in the dashboard by connecting GitHub to their account. If they create the application in the dashboard instead, Cloud builds a `production` environment with its own defaults (push to deploy on, the migrate deploy command commented out, a random domain suffix, the newest PHP), which you then correct to the standard. Check for it with `cloud environment:list {app} --json -n` before creating environments.
+
 ## Setting up a project
 
 1. **Read the project.** From `composer.json`, `.env.example`, `config/` and `app/Jobs`, work out which optional parts apply: private repositories, Flux Pro, cu-auth, mail, queued jobs, file storage, a database.
 2. **Read the organization.** Run `cloud application:list --json -n` and `cloud secret:list --json -n` to see whether the application already exists and which secrets can be reused.
 3. **Settle the shape with the user.** Propose a shape from steps 1 and 2. For a new site, list every default you intend to use and get the user's confirmation of each, even when nothing departs from the standard:
-   - environments: `production` with `staging` (recommended for a production site), one of them alone, or with `test` added
+   - environments: `production` with `staging` (the default and recommended option, listed first), one of them alone, or with `test` added
    - PHP 8.5 and region `us-east-2`
-   - managed queue (default) or none
-   - database or none, and which schema each environment uses
-   - object storage, custom domain
+   - a managed queue scaling to zero (the default, recommended unless the app's design needs something else) or none
+   - database or none: one shared cluster (the default), and which schema each environment uses
+   - object storage (which buckets, from what the app stores), custom domain
+   - whether to load existing data, and from where (see Loading data)
    - preview environments off `staging` (off by default)
    - which secrets to reuse, and which new ones are needed
-4. **Write the files.** If the queue is in, add `aws/aws-sdk-php` (see Queue above). Add `scripts/cloud-build.sh` and `cloud-manifest.json`. In the manifest, replace the template's placeholders: `my-app` (and `my_app` for the database cluster) with the application's name, and `my-organization` with the organization's slug from `cloud application:list --json -n`. Then make the manifest match what this project will actually have, per environment: `secrets` lists exactly the secrets to attach (drop `GH_TOKEN` or the Flux pair when they don't apply; add `{APP}_SAML_SP_KEY` and `{APP}_SAML_SP_CERT` for a cu-auth project with stable keys, in the `preview` block too), `buildCommand` gains the SAML export line in that case, `variables` lists the keys from the Variables table, and the `preview` block is removed unless the user chose previews. The build script must be on the deployed branch before an environment's build command points at it.
+4. **Write the files.** If the queue is in, add `aws/aws-sdk-php` (see Queue above). Add `scripts/cloud-build.sh` and `cloud-manifest.json`. In the manifest, replace the template's placeholders: `my-app` (and `my_app` for the database cluster) with the application's name. Then make the manifest match what this project will actually have, per environment: `vanityDomain`, `storage` (drop it when the app stores no files), `secrets` lists exactly the secrets to attach (drop `GH_TOKEN` or the Flux pair when they don't apply; add `{APP}_SAML_SP_KEY` and `{APP}_SAML_SP_CERT` for a cu-auth project with stable keys, in the `preview` block too), `buildCommand` gains the SAML export line in that case, `variables` lists the keys from the Variables table, and the `preview` block is removed unless the user chose previews. The build script must be on the deployed branch before an environment's build command points at it. Pushing it to `main` starts a `staging` build that still uses the old command, which fails if the project needs private packages; that failure is expected. Switch the build commands once the push is in, then deploy `staging` again.
 5. **Show the plan.** List the Cloud resources you will create and the settings you will change, then wait for the user's go-ahead. Creating resources costs money.
-6. **Build it**, in this order: application, environments, database cluster and schemas, instances and queue, secret attachments, variables, build and deploy commands.
+6. **Build it**, in this order: application, environments, vanity domains, database cluster and schemas, data (if any), instances, buckets, secret attachments, variables, build and deploy commands. Managed queues come after the first deploy (see Queue).
 7. **Have the user enter values.** For every variable or new secret whose value you don't have, give the user the command to run or point them to the dashboard. Don't ask for secret values in chat. Only if an environment has no `APP_KEY`, have the user generate one with `php artisan key:generate --show` and set it.
 8. **Deploy and monitor** the first environment, then verify its URL. Do `production` last.
+
+## Loading data
+
+To start an environment from an existing database, such as the local development site's, dump it and import it into the Cloud schema before the first deploy.
+
+- Keep the dump and any credentials file inside the project, in a folder Git ignores (check with `git check-ignore`), for example `storage/cloud-import/`. Never commit them, and delete both when the import is done. The dump holds real data.
+- The cluster is private, so the import needs public access for its duration. Ask the user first, turn it on with `cloud database-cluster:update {cluster} --is-public=true --json -n --force`, wait for the cluster to be `available`, import, then turn it off and confirm `is_public` is false.
+- Get the connection details with `cloud database-cluster:get {cluster} --json -n --show-sensitive`, written straight to a client options file with mode 600. Never print the password.
+- A dump from MariaDB (Flock's default) starts with a `/*M!999999\- enable the sandbox mode */` line that MySQL rejects; delete it. Check that the tables use a collation MySQL 8.4 has, such as `utf8mb4_unicode_ci`, not MariaDB's `uca1400` ones.
+- Laravel MySQL clusters use `mysql_native_password`, which the MySQL 9 client can't load. Use the MariaDB client (`mariadb` with the `ssl` option) for both the import and checks.
+- Run the import in a visible Terminal tab, then compare table and row counts with the source.
+- To copy one schema to another (for example to rename one), dump the source schema from the cluster and import it into the new one the same way, compare row counts, and attach the new schema to the environment before deleting the old one.
 
 ## Recording an existing deployment
 
@@ -139,6 +170,7 @@ Check, per environment:
 - attached secrets against `secrets`
 - variable keys against `variables` (values are masked, so only keys can be compared)
 - database schema, instances and queue
+- vanity domain, and buckets against `storage`
 - the preview automation against `preview`, by asking the user to read its settings from the dashboard
 - every key in `.env.example` that production needs is in `variables`
 

@@ -19,9 +19,12 @@
             "hibernation": true,
             "appSize": "flex-512mb",
             "databaseSchema": "production",
-            "managedQueue": true,
-            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "LDAP_USER", "CU_AUTH_IDENTITY_MANAGER"]
+            "managedQueue": { "name": "default", "size": "mq.flex.256mb" },
+            "storage": [
+                { "bucket": "wa-reviews-production-public", "visibility": "public", "disk": "public" }
+            ],
+            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY", "SITEIMPROVE_API_KEY", "CORNELL_AI_GATEWAY_API_KEY", "WA_REVIEWS_LDAP_PASS", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "SESSION_DRIVER", "CU_AUTH_IDENTITY_MANAGER", "LDAP_USER", "LDAP_PASS", "SAML_IDP_BASEURL", "SAML_METADATA_URL_CORNELL", "SAML_METADATA_URL_WEILL"]
         },
         "staging": {
             "branch": "main",
@@ -30,9 +33,12 @@
             "hibernation": true,
             "appSize": "flex-512mb",
             "databaseSchema": "dev",
-            "managedQueue": true,
-            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "LDAP_USER", "CU_AUTH_IDENTITY_MANAGER", "REQUIRE_CU_AUTH", "APP_TESTERS_FIELD", "APP_TESTERS"]
+            "managedQueue": { "name": "default", "size": "mq.flex.256mb" },
+            "storage": [
+                { "bucket": "wa-reviews-staging-public", "visibility": "public", "disk": "public" }
+            ],
+            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY", "SITEIMPROVE_API_KEY", "CORNELL_AI_GATEWAY_API_KEY", "WA_REVIEWS_LDAP_PASS", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "SESSION_DRIVER", "CU_AUTH_IDENTITY_MANAGER", "LDAP_USER", "LDAP_PASS", "REQUIRE_CU_AUTH", "APP_TESTERS_FIELD", "APP_TESTERS"]
         }
     }
 }
