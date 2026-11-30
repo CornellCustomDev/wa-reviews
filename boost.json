@@ -22,6 +22,7 @@
         "livewire-development",
         "tailwindcss-development",
         "developing-with-prism",
+        "cloud-project-setup",
         "reviewing-eval-reports"
     ]
 }
