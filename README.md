@@ -78,7 +78,7 @@ When contributing to this project:
 
 `main` does not track `vendor/` or `public/build`. 
 
-For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. The [build-branch.yml](`.github/workflows/build-branch.yml`) workflow updates `build` on every push to `main` using these steps:
+For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. The [build-branch.yml](.github/workflows/build-branch.yml) workflow updates `build` on every push to `main` using these steps:
 
 ```bash
 git merge --no-ff --no-commit origin/main
