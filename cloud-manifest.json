@@ -1,0 +1,38 @@
+{
+    "application": "wa-reviews",
+    "repository": "CornellCustomDev/wa-reviews",
+    "region": "us-east-2",
+    "php": "8.3",
+    "node": "26",
+    "buildCommand": "export FLUX_USERNAME FLUX_LICENSE_KEY GH_TOKEN\nsh scripts/cloud-build.sh",
+    "deployCommand": "php artisan migrate --force",
+    "database": {
+        "cluster": "wa_reviews",
+        "type": "laravel_mysql",
+        "size": "mysql-flex-512mb"
+    },
+    "environments": {
+        "production": {
+            "branch": "main",
+            "pushToDeploy": false,
+            "vanityDomain": "wa-reviews-prod",
+            "hibernation": true,
+            "appSize": "flex-512mb",
+            "databaseSchema": "production",
+            "managedQueue": true,
+            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
+            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "LDAP_USER", "CU_AUTH_IDENTITY_MANAGER"]
+        },
+        "staging": {
+            "branch": "main",
+            "pushToDeploy": true,
+            "vanityDomain": "wa-reviews-staging",
+            "hibernation": true,
+            "appSize": "flex-512mb",
+            "databaseSchema": "dev",
+            "managedQueue": true,
+            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
+            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "APP_URL", "LDAP_USER", "CU_AUTH_IDENTITY_MANAGER", "REQUIRE_CU_AUTH", "APP_TESTERS_FIELD", "APP_TESTERS"]
+        }
+    }
+}
