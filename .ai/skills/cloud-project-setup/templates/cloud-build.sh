@@ -6,7 +6,9 @@
 #     sh scripts/cloud-build.sh
 #
 # Cloud does not pass the environment's variables and secrets to scripts the
-# build command runs, so the command has to export the ones used here.
+# build command runs, so the command has to export the ones used here. The
+# Artisan commands below don't need that: they read the .env file Cloud writes
+# into the build.
 #
 # Every step that depends on an optional package or secret is skipped when that
 # package or secret is absent, so the same script works across projects.

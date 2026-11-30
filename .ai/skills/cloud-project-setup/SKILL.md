@@ -43,7 +43,7 @@ export FLUX_USERNAME FLUX_LICENSE_KEY GH_TOKEN
 sh scripts/cloud-build.sh
 ```
 
-Without the `export`, the script sees empty values, skips Composer authentication and the private-package install fails. Exporting a name the environment doesn't have is harmless. A project with stable SAML keys adds one more line (see SAML keys).
+Without the `export`, the script sees empty values, skips Composer authentication and the private-package install fails. Exporting a name the environment doesn't have is harmless. Only values the shell script itself reads need exporting: the Artisan commands it runs get the environment's variables from the `.env` file Cloud writes into the build. A project with stable SAML keys adds one more line (see SAML keys).
 
 **SAML keys**: `cu-auth:generate-keys` creates a new service-provider key pair on every clean build, and the SP certificate is part of the metadata registered with the IdP, so a rebuild can break login. For any environment registered with an IdP, keep the keys stable:
 
@@ -119,7 +119,7 @@ Cloud is expected to give each new environment its own `APP_KEY`. After creating
    - object storage, custom domain
    - preview environments off `staging` (off by default)
    - which secrets to reuse, and which new ones are needed
-4. **Write the files.** If the queue is in, add `aws/aws-sdk-php` (see Queue above). Add `scripts/cloud-build.sh` and `cloud-manifest.json`. In the manifest, replace the template's placeholders: `my-app` (and `my_app` for the database cluster) with the application's name, and `my-organization` with the organization's slug from `cloud application:list --json -n`. The build script must be on the deployed branch before an environment's build command points at it.
+4. **Write the files.** If the queue is in, add `aws/aws-sdk-php` (see Queue above). Add `scripts/cloud-build.sh` and `cloud-manifest.json`. In the manifest, replace the template's placeholders: `my-app` (and `my_app` for the database cluster) with the application's name, and `my-organization` with the organization's slug from `cloud application:list --json -n`. Then make the manifest match what this project will actually have, per environment: `secrets` lists exactly the secrets to attach (drop `GH_TOKEN` or the Flux pair when they don't apply; add `{APP}_SAML_SP_KEY` and `{APP}_SAML_SP_CERT` for a cu-auth project with stable keys, in the `preview` block too), `buildCommand` gains the SAML export line in that case, `variables` lists the keys from the Variables table, and the `preview` block is removed unless the user chose previews. The build script must be on the deployed branch before an environment's build command points at it.
 5. **Show the plan.** List the Cloud resources you will create and the settings you will change, then wait for the user's go-ahead. Creating resources costs money.
 6. **Build it**, in this order: application, environments, database cluster and schemas, instances and queue, secret attachments, variables, build and deploy commands.
 7. **Have the user enter values.** For every variable or new secret whose value you don't have, give the user the command to run or point them to the dashboard. Don't ask for secret values in chat. Only if an environment has no `APP_KEY`, have the user generate one with `php artisan key:generate --show` and set it.
