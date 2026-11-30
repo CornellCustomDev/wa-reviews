@@ -3,7 +3,7 @@
         'name' => 'cornell-custom-dev/wa-reviews',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '35235dd98e8c7b966d0233672e5b2df219b24889',
+        'reference' => '05bf35587a20efb8d4cb9f4d0a7854672bd648f9',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -67,7 +67,7 @@
         'cornell-custom-dev/wa-reviews' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '35235dd98e8c7b966d0233672e5b2df219b24889',
+            'reference' => '05bf35587a20efb8d4cb9f4d0a7854672bd648f9',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

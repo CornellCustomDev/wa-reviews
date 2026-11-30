@@ -1,0 +1,45 @@
+{
+    "application": "my-app",
+    "organization": "my-organization",
+    "repository": "CornellCustomDev/my-app",
+    "region": "us-east-2",
+    "php": "8.5",
+    "node": "24",
+    "buildCommand": "export FLUX_USERNAME FLUX_LICENSE_KEY GH_TOKEN\nsh scripts/cloud-build.sh",
+    "deployCommand": "php artisan migrate --force",
+    "database": {
+        "cluster": "my_app",
+        "type": "laravel_mysql",
+        "size": "mysql-flex-512mb"
+    },
+    "environments": {
+        "production": {
+            "branch": "main",
+            "pushToDeploy": false,
+            "hibernation": true,
+            "appSize": "flex-512mb",
+            "databaseSchema": "production",
+            "managedQueue": true,
+            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
+            "variables": ["APP_KEY", "APP_NAME", "SESSION_DRIVER"]
+        },
+        "staging": {
+            "branch": "main",
+            "pushToDeploy": true,
+            "hibernation": true,
+            "appSize": "flex-512mb",
+            "databaseSchema": "dev",
+            "managedQueue": true,
+            "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
+            "variables": ["APP_KEY", "APP_NAME", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"],
+            "preview": {
+                "autoDeploy": true,
+                "deleteOnMergeOrClose": true,
+                "compute": "new-scale-to-zero",
+                "database": "shared",
+                "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
+                "variables": ["APP_NAME", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"]
+            }
+        }
+    }
+}
