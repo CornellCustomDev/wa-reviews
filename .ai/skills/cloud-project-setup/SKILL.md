@@ -13,7 +13,7 @@ Activate `deploying-to-cloud` as well. It owns the CLI rules (flags, `cloud <com
 
 | File | Purpose |
 | --- | --- |
-| `scripts/cloud-build.sh` | The build steps, versioned. Copy from [templates/cloud-build.sh](templates/cloud-build.sh). Each environment's build command is `sh scripts/cloud-build.sh`. |
+| `scripts/cloud-build.sh` | The build steps, versioned. Copy from [templates/cloud-build.sh](templates/cloud-build.sh). Each environment's build command exports the build secrets and runs it (see Build command). |
 | `cloud-manifest.json` | The intended deployment: environments, resources, secret names and variable names. Start from [templates/cloud-manifest.json](templates/cloud-manifest.json). |
 
 The manifest holds names only. Never write a secret or variable value into it, into the skill, or into chat.
@@ -35,6 +35,28 @@ These are defaults. Every one is a choice the project can drop or change.
 - PHP 8.5, Node 24, one `flex-512mb` App instance, hibernation on. Check that the project's `composer.json` PHP constraint and `composer.lock` allow 8.5; if they don't, raise it with the user.
 - Deploy command: `php artisan migrate --force`. Leave it empty when the project has no database.
 - Vanity domains follow `{app}-prod`, `{app}-staging` and, when used, `{app}-test`.
+
+**Build command**: Cloud lets the build command itself read the environment's variables and secrets, but not the scripts it runs, so the command exports what `scripts/cloud-build.sh` needs before calling it:
+
+```shell
+export FLUX_USERNAME FLUX_LICENSE_KEY GH_TOKEN
+sh scripts/cloud-build.sh
+```
+
+Without the `export`, the script sees empty values, skips Composer authentication and the private-package install fails. Exporting a name the environment doesn't have is harmless. A project with stable SAML keys adds one more line (see SAML keys).
+
+**SAML keys**: `cu-auth:generate-keys` creates a new service-provider key pair on every clean build, and the SP certificate is part of the metadata registered with the IdP, so a rebuild can break login. For any environment registered with an IdP, keep the keys stable:
+
+1. Generate the pair once (`php artisan cu-auth:generate-keys` locally, in a scratch checkout) and have the user store each file's contents, base64-encoded (`base64 < storage/app/keys/sp_key.pem`), as organization secrets named for the app, `{APP}_SAML_SP_KEY` and `{APP}_SAML_SP_CERT`. The private key is a secret value: the user creates the secrets themselves, never through chat.
+2. Attach both secrets to the environment and add this line to its build command, before the script runs. It both renames the app's secrets to the names the script reads and exports them, so they don't also go in the first `export` line:
+
+   ```shell
+   export SAML_SP_KEY="$MY_APP_SAML_SP_KEY" SAML_SP_CERT="$MY_APP_SAML_SP_CERT"
+   ```
+
+3. The build script writes them to `storage/app/keys` before `cu-auth:generate-keys`, which then keeps them and only downloads the IdP settings.
+
+Use one pair per application unless the user wants separate keys per environment. Without the secrets the script falls back to generating a new pair on each build, which is only acceptable for an environment that isn't registered with an IdP.
 
 **Database**: one `laravel_mysql` cluster per application (`mysql-flex-512mb`, named after the app with underscores) with two schemas, `production` and `dev`. Non-production environments share `dev`. Cloud injects the `DB_*` variables, so don't set them.
 
@@ -65,12 +87,13 @@ These are defaults. Every one is a choice the project can drop or change.
 | --- | --- |
 | `GH_TOKEN` | `composer.json` has a private GitHub `vcs` repository (CDS, laravel-cu-auth, laravel-ldap) |
 | `FLUX_USERNAME`, `FLUX_LICENSE_KEY` | the project requires `livewire/flux-pro` |
+| `{APP}_SAML_SP_KEY`, `{APP}_SAML_SP_CERT` | the project requires `cornell-custom-dev/laravel-cu-auth` and the environment is registered with an IdP |
 | `MAILTRAP_USERNAME_*`, `MAILTRAP_PASSWORD_*` | an environment sends mail to Mailtrap |
 | app-specific (for example `CANVAS_TOKEN_TESTING`) | the app needs it |
 
 Secrets are shared across the organization, so reuse an existing one before creating another. List them with `cloud secret:list --json -n`. Give a new secret a `notes` value naming the projects that use it.
 
-A secret reaches the app through a variable that references it by name, for example `MAIL_PASSWORD=${MAILTRAP_PASSWORD_ELW234}`. The build secrets are read directly by `scripts/cloud-build.sh` and need no variable.
+A secret reaches the app through a variable that references it by name, for example `MAIL_PASSWORD=${MAILTRAP_PASSWORD_ELW234}`. The build secrets need no variable: the build command exports them for `scripts/cloud-build.sh`.
 
 **Variables**
 

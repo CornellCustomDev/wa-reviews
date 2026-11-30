@@ -5,7 +5,7 @@
     "region": "us-east-2",
     "php": "8.5",
     "node": "24",
-    "buildCommand": "sh scripts/cloud-build.sh",
+    "buildCommand": "export FLUX_USERNAME FLUX_LICENSE_KEY GH_TOKEN\nsh scripts/cloud-build.sh",
     "deployCommand": "php artisan migrate --force",
     "database": {
         "cluster": "my_app",
