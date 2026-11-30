@@ -1,0 +1,66 @@
+name: Refresh build branch
+
+# Merges main into the build branch, then commits fresh composer and Vite
+# output there, so git-pull deploys (deploy.sh) get vendor/ and public/build.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-branch
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out build branch
+        uses: actions/checkout@v5
+        with:
+          ref: build
+          fetch-depth: 0
+
+      - name: Merge main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --no-ff --no-commit origin/main
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+
+      - name: Add Flux license
+        run: composer config http-basic.composer.fluxui.dev "${{ secrets.FLUX_USERNAME }}" "${{ secrets.FLUX_LICENSE_KEY }}"
+
+      - name: Install composer dependencies
+        run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Build front-end assets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Commit and push artifacts
+        run: |
+          git add -A -f vendor public/build
+          if [ ! -f .git/MERGE_HEAD ] && git diff --cached --quiet; then
+            echo "build is already up to date with main"
+            exit 0
+          fi
+          git commit -m "Build artifacts for main@${GITHUB_SHA::8}"
+          git push origin build

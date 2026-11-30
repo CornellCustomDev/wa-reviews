@@ -84,4 +84,4 @@ npm ci
 npm run build
 ```
 
-For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. To refresh it, merge `main` into `build`, run the build commands above, and commit the regenerated artifacts with `git add -f vendor public/build`.
+For servers that deploy with `git pull` and `deploy.sh`, use the `build` branch, which keeps `vendor/` and `public/build` committed. The `Refresh build branch` GitHub workflow (`.github/workflows/build-branch.yml`) updates it on every push to `main`: it merges `main` into `build`, runs the build commands above, and commits the regenerated artifacts. It needs the `FLUX_USERNAME` and `FLUX_LICENSE_KEY` repository secrets. To refresh `build` by hand, do the same steps and stage the artifacts with `git add -f vendor public/build`.
