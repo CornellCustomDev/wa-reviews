@@ -32,7 +32,9 @@ These are defaults. Every one is a choice the project can drop or change.
 - Set up `production` and `staging` together for any site that will go to production. With push to deploy on, `staging` deploys whenever a pull request is merged to `main`.
 - A `test` environment is an optional extra, configured like `staging`.
 - Region `us-east-2`, so applications can share resources later.
-- PHP 8.5, Node 24, one `flex-512mb` App instance, hibernation on. Check that the project's `composer.json` PHP constraint and `composer.lock` allow 8.5; if they don't, raise it with the user.
+- PHP 8.5, Node 24, one `flex-512mb` App instance, hibernation on. Check that the project's lock file allows 8.5 by running `composer check-platform-reqs --lock --no-dev` with a PHP 8.5 binary. If a package fails, name it to the user and offer the newest PHP version the lock file allows; record a version that differs between environments as `php` in that environment's manifest entry.
+- The App instance runs the scheduler and has one health check, a readiness check on `/up`. Cloud creates an instance with the scheduler off and both a startup and a readiness check, so set it with `cloud instance:update {instance} --uses-scheduler=true --startup-probe=none --json -n --force`.
+- `environment:create` needs its branch to exist on GitHub already; otherwise it fails with "The selected branch is no longer available". It also ignores `--build-command` and applies Cloud's defaults: the newest PHP, Cloud's own build command, the migrate deploy command commented out, push to deploy on. Follow every create with `cloud environment:update` to set the branch, build command, deploy command, PHP and Node versions, push to deploy and database, then read the result back.
 - Deploy command: `php artisan migrate --force`. Leave it empty when the project has no database.
 - Vanity domains follow `{app}-prod`, `{app}-staging` and, when used, `{app}-test`. Cloud gives a new environment a domain with a random suffix (`{app}-staging-wzvuhi`), so set each one with `cloud environment:vanity-domain {environment} --name={app}-staging -n --force` and set `APP_URL` to match. A domain can change only once every 30 minutes and takes effect on the next deploy, so set it before the first deploy and leave out `--deploy` while the build isn't ready.
 
@@ -86,6 +88,7 @@ The queue needs `aws/aws-sdk-php` (Object storage below pulls it in too), which 
 - Buckets are Cloudflare R2, where visibility is per bucket, not per file. Create one bucket per environment for each visibility the app uses: a public bucket named `{app}-{environment}-public` for `Storage::disk('public')`, and a private one named `{app}-{environment}-private` for the default disk.
 - `cloud bucket:create --name={app}-production-public --visibility=public --jurisdiction=default --key-name={app}-production-public-app --key-permission=read_write --json -n`. The key name is required.
 - The CLI can't attach a bucket to an environment, so have the user attach each one in the dashboard, giving the public bucket the disk name `public` and making the private bucket the default disk.
+- Have the user attach buckets only after the environment's first successful deploy. Attaching one to a new environment before that has been seen to fail the next deploy with "missing the league/flysystem-aws-s3-v3 package" even though the lock file had it, and a managed queue staged in the same change was dropped. Retrying after a successful deploy worked.
 - Record the buckets under `storage` in each environment of the manifest.
 
 **Organization secrets**
@@ -140,7 +143,7 @@ Cloud is expected to give each new environment its own `APP_KEY`. After creating
    - which secrets to reuse, and which new ones are needed
 4. **Write the files.** If the queue is in, add `aws/aws-sdk-php` (see Queue above). Add `scripts/cloud-build.sh` and `cloud-manifest.json`. In the manifest, replace the template's placeholders: `my-app` (and `my_app` for the database cluster) with the application's name. Then make the manifest match what this project will actually have, per environment: `vanityDomain`, `storage` (drop it when the app stores no files), `secrets` lists exactly the secrets to attach (drop `GH_TOKEN` or the Flux pair when they don't apply; add `{APP}_SAML_SP_KEY` and `{APP}_SAML_SP_CERT` for a cu-auth project with stable keys, in the `preview` block too), `buildCommand` gains the SAML export line in that case, `variables` lists the keys from the Variables table, and the `preview` block is removed unless the user chose previews. The build script must be on the deployed branch before an environment's build command points at it. Pushing it to `main` starts a `staging` build that still uses the old command, which fails if the project needs private packages; that failure is expected. Switch the build commands once the push is in, then deploy `staging` again.
 5. **Show the plan.** List the Cloud resources you will create and the settings you will change, then wait for the user's go-ahead. Creating resources costs money.
-6. **Build it**, in this order: application, environments, vanity domains, database cluster and schemas, data (if any), instances, buckets, secret attachments, variables, build and deploy commands. Managed queues come after the first deploy (see Queue).
+6. **Build it**, in this order: application, environments, vanity domains, database cluster and schemas, data (if any), instances, buckets, secret attachments, variables, build and deploy commands. Managed queues and bucket attachments come after the first deploy (see Queue and Object storage); redeploy once the user has added them, then check the instance list and the app's queue and disk config.
 7. **Have the user enter values.** For every variable or new secret whose value you don't have, give the user the command to run or point them to the dashboard. Don't ask for secret values in chat. Only if an environment has no `APP_KEY`, have the user generate one with `php artisan key:generate --show` and set it.
 8. **Deploy and monitor** the first environment, then verify its URL. Do `production` last.
 
@@ -170,6 +173,7 @@ Check, per environment:
 - attached secrets against `secrets`
 - variable keys against `variables` (values are masked, so only keys can be compared)
 - database schema, instances and queue
+- the App instance's scheduler setting and health checks
 - vanity domain, and buckets against `storage`
 - the preview automation against `preview`, by asking the user to read its settings from the dashboard
 - every key in `.env.example` that production needs is in `variables`
