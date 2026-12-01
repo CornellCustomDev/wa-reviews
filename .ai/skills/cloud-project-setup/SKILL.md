@@ -22,7 +22,7 @@ Every item is a default the project can change. Record what the project ends up 
 - **Database:** one `laravel_mysql` cluster per application (`mysql-flex-512mb`, named after the app with underscores), private, with schemas `production` and `dev`. Non-production environments share `dev`.
 - **Queue:** a managed queue named `default`, size `mq.flex.256mb`, scaling from 0 to 3 workers. Skip it only when the app never queues work.
 - **Storage**, only when the app stores files: per environment, a public bucket `{app}-{environment}-public` attached as disk `public`, and a private bucket `{app}-{environment}-private` attached as disk `private` and made the default. Each bucket has one read-write key named `{bucket}-app`.
-- **Previews:** off unless the user asks. The organization's plan allows one preview automation across all applications, so check it is free. When used, it targets `staging`.
+- **Previews:** off unless the user asks. The organization's plan allows one preview automation across all applications, so check it is free. When used, it targets `staging` and is recorded as a `preview` block in that manifest entry.
 
 ### Build command
 
@@ -77,7 +77,7 @@ Skip this section when the application already exists on Cloud and you are only 
 2. **Agree the shape with the user.** List every default above that you intend to use, plus the secrets to reuse or create, and get their go-ahead before creating anything. Resources cost money.
 3. **Get the files onto the deployed branch:** `scripts/cloud-build.sh`, `cloud-manifest.json`, and the Composer packages the MCP's `prepare-laravel-application` guide requires for queues and storage.
 4. **Create the shared resources:** the application (its default environment becomes `production`), the database cluster and its two schemas, and the buckets. These steps have not yet been run through the MCP by the team, so check each result.
-5. **Add each environment** as below, `production` last.
+5. **Configure each environment** as below, `production` last. `production` already exists as the application's default environment, so rename it if needed and start at step 2; only the others need `create-environment`.
 
 ## Adding an environment
 
@@ -87,7 +87,7 @@ Before starting, confirm the branch and its build script are on GitHub: `git ls-
 
 One environment takes these calls and a single deploy:
 
-1. `create-environment` with the name and branch.
+1. `create-environment` with the name and branch. Skip this when the environment already exists.
 2. `update-environment`, in one call: build command, deploy command, PHP and Node versions, push to deploy, the database schema, and every bucket in `filesystem_keys`.
 3. `update-vanity-domain`. It can change only once every 30 minutes.
 4. `link-secrets`.
