@@ -2663,6 +2663,7 @@ class ComposerStaticInite37a90ac25ae3cc5d1d11df271710b95
         'CornellCustomDev\\LaravelStarterKit\\CUAuth\\Middleware\\Concerns\\ChecksLocalLogin' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-cu-auth/src/Middleware/Concerns/ChecksLocalLogin.php',
         'CornellCustomDev\\LaravelStarterKit\\CUAuth\\Middleware\\ForceHttps' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-cu-auth/src/Middleware/ForceHttps.php',
         'CornellCustomDev\\LaravelStarterKit\\CUAuth\\Middleware\\LivewireAuth' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-cu-auth/src/Middleware/LivewireAuth.php',
+        'CornellCustomDev\\LaravelStarterKit\\CUAuth\\Saml\\CertStore' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-cu-auth/src/Saml/CertStore.php',
         'CornellCustomDev\\LaravelStarterKit\\CUAuth\\Saml\\IdpDiscovery' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-cu-auth/src/Saml/IdpDiscovery.php',
         'CornellCustomDev\\LaravelStarterKit\\CUAuth\\View\\Components\\IdpSelection' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-cu-auth/src/View/Components/IdpSelection.php',
         'CornellCustomDev\\LaravelStarterKit\\Ldap\\LdapData' => __DIR__ . '/..' . '/cornell-custom-dev/laravel-ldap/src/LdapData.php',

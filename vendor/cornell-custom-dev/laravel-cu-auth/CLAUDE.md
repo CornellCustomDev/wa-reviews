@@ -40,6 +40,10 @@ Both return a `RemoteIdentity` data object (readonly class) that normalizes iden
 2. If `require_local_user = true`, the middleware fires the `CUAuthenticated` event after SSO auth. The consuming app must listen for this event to log in or create a local Laravel user.
 3. **`AppTesters` middleware** can be stacked after `CUAuth` to restrict non-production access to users listed in `APP_TESTERS`.
 
+### SAML key and certificate files
+
+`src/Saml/CertStore.php` is the only place that reads or writes the SAML files (`sp_key.pem`, `sp_cert.pem`, `idp_cert.pem`, `idp_cert_multi.json`, `idp_<key>.json`). It uses the `cu-auth.cert_disk` filesystem disk (the application's default disk, `filesystems.default`, when unset) and `cu-auth.cert_path` (`keys`). It reads the disk on each call, with no caching (the files are only needed during SAML requests), and it throws if the disk or directory is configured as public. `SamlIdentityManager::samlSettings()` adds the file contents to `config('php-saml-toolkit')` at runtime; the config files must not read them.
+
 ### Routes registered by the package
 
 - `GET /sso/login` → `AuthController::login` (redirects to IdP)

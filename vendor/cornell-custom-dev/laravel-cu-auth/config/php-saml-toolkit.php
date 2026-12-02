@@ -12,12 +12,6 @@ $idp_base_url = env('SAML_IDP_BASEURL', (env('APP_ENV') == 'production')
     ? 'https://shibidp.cit.cornell.edu/idp'
     : 'https://shibidp-test.cit.cornell.edu/idp');
 
-/*
- | The default path of storage/app/keys is ignored by git in a standard
- | Laravel installation, so typically this does not need to be changed.
- */
-$cert_path = storage_path(env('SAML_CERT_PATH', 'app/keys'));
-
 return [
     /*
     |--------------------------------------------------------------------------
@@ -160,12 +154,8 @@ return [
         | directly here.
         |
         */
-        'x509cert' => trim(
-            file_exists($cert_path.'/sp_cert.pem') ? file_get_contents($cert_path.'/sp_cert.pem') : ''
-        ),
-        'privateKey' => trim(
-            file_exists($cert_path.'/sp_key.pem') ? file_get_contents($cert_path.'/sp_key.pem') : ''
-        ),
+        'x509cert' => '',
+        'privateKey' => '',
 
         /*
         |--------------------------------------------------------------------------
@@ -242,9 +232,7 @@ return [
         | Public x509 certificate of the IdP.
         |
         */
-        'x509cert' => trim(
-            file_exists($cert_path.'/idp_cert.pem') ? file_get_contents($cert_path.'/idp_cert.pem') : ''
-        ),
+        'x509cert' => '',
 
         /*
         |--------------------------------------------------------------------------
@@ -269,9 +257,7 @@ return [
         | certificates here.
         |
         */
-        'x509certMulti' => (file_exists($cert_path.'/idp_cert_multi.json'))
-            ? json_decode(file_get_contents($cert_path.'/idp_cert_multi.json'), true)
-            : null,
+        'x509certMulti' => null,
     ],
 
 ];

@@ -43,7 +43,6 @@ Secrets belong to the organization and are shared between projects, so reuse one
 | --- | --- |
 | `GH_TOKEN` | `composer.json` has a private GitHub `vcs` repository (CDS, laravel-cu-auth, laravel-ldap) |
 | `FLUX_USERNAME`, `FLUX_LICENSE_KEY` | the project requires `livewire/flux-pro` |
-| `{APP}_SAML_SP_KEY`, `{APP}_SAML_SP_CERT` | the project uses `laravel-cu-auth` and the environment is registered with an IdP (see below) |
 | app-specific | the app needs it |
 
 A secret named for the key the app reads needs no variable. When the names differ, add a variable that references the secret, such as `LDAP_PASS=${WA_REVIEWS_LDAP_PASS}`; the build script makes such references resolve. Never add a variable with the same name as a linked secret, because the variable wins and the app gets the literal `${...}` text.
@@ -60,14 +59,11 @@ Cloud generates each environment's `APP_KEY`. Never set or copy it.
 
 ### Stable SAML keys
 
-`cu-auth:generate-keys` makes a new key pair on every build, which breaks login for an environment registered with an IdP. For those environments:
+`cu-auth:generate-keys` runs on every build. It keeps the service provider key pair that is already on the default disk and creates one only when there is none. A new pair breaks login for an environment registered with an IdP, so the default disk must persist between deploys:
 
-1. Generate the pair once locally and have the user store each file, base64-encoded, as the organization secrets `{APP}_SAML_SP_KEY` and `{APP}_SAML_SP_CERT`.
-2. Link both secrets and add this line to the build command before the script runs:
-
-   ```shell
-   export SAML_SP_KEY="$MY_APP_SAML_SP_KEY" SAML_SP_CERT="$MY_APP_SAML_SP_CERT"
-   ```
+- A project that uses `laravel-cu-auth` needs the private bucket attached as the default disk, even when the app stores no other files. The keys are kept there under `keys/`.
+- This needs `laravel-cu-auth` 2.0.1 or later. Earlier versions keep the keys on the instance's own disk, which is rebuilt on every deploy.
+- Register the service provider with the IdP after the first deploy that has the bucket attached, since that deploy creates the key pair.
 
 ## Putting a new project on Cloud
 

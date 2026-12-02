@@ -3,11 +3,11 @@
 namespace CornellCustomDev\LaravelStarterKit\CUAuth\Managers;
 
 use CornellCustomDev\LaravelStarterKit\CUAuth\DataObjects\RemoteIdentity;
+use CornellCustomDev\LaravelStarterKit\CUAuth\Saml\CertStore;
 use CornellCustomDev\LaravelStarterKit\CUAuth\Saml\IdpDiscovery;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use OneLogin\Saml2\Auth;
 use OneLogin\Saml2\AuthnRequest;
@@ -150,7 +150,7 @@ class SamlIdentityManager implements IdentityManager
      */
     public function getSsoUrl(string $redirectUrl): string
     {
-        $samlSettings = config('php-saml-toolkit');
+        $samlSettings = $this->samlSettings();
         $mode = $this->idpSelectionMode();
         if ($mode !== self::IDP_SELECTION_SINGLE) {
             $idpEntityId = request()->query('entityID');
@@ -159,7 +159,7 @@ class SamlIdentityManager implements IdentityManager
             // No IdP chosen yet, so send the user to choose one.
             if (empty($idpEntityId)) {
                 // Check the SP settings before the user chooses an IdP, not after.
-                $spSettings = $this->spSettings();
+                $spSettings = $this->spSettings($samlSettings);
 
                 return $mode === self::IDP_SELECTION_PAGE
                     ? $this->getSelectionPageUrl($redirectUrl)
@@ -262,10 +262,10 @@ class SamlIdentityManager implements IdentityManager
     private function configuredIdpSettings(): array
     {
         $settings = [];
-        $certPath = config('cu-auth.cert-path');
+        $certStore = app(CertStore::class);
         foreach ($this->idpKeys() as $key) {
-            $file = $certPath.'/idp_'.$key.'.json';
-            $idpSettings = File::exists($file) ? json_decode(File::get($file), true) : null;
+            $contents = $certStore->get(CertStore::idpSettingsFilename($key));
+            $idpSettings = json_decode($contents ?? '', true);
             if (empty($idpSettings['entityId'])) {
                 throw new Exception("Missing or invalid IdP settings for $key. Run `php artisan cu-auth:generate-keys`.");
             }
@@ -276,14 +276,49 @@ class SamlIdentityManager implements IdentityManager
     }
 
     /**
+     * Settings for the PHP SAML Toolkit: config/php-saml-toolkit.php, with any SP certificate,
+     * SP private key, and (for the single IdP) IdP certificate left empty there read from
+     * the cert disk.
+     */
+    private function samlSettings(): array
+    {
+        $samlSettings = config('php-saml-toolkit');
+        $certStore = app(CertStore::class);
+
+        // Fill in the SP certificate and private key from the cert storage, if not set in config.
+        if (blank($samlSettings['sp']['x509cert'] ?? null)) {
+            $samlSettings['sp']['x509cert'] = trim($certStore->get(CertStore::SP_CERT) ?? '');
+        }
+        if (blank($samlSettings['sp']['privateKey'] ?? null)) {
+            $samlSettings['sp']['privateKey'] = trim($certStore->get(CertStore::SP_KEY) ?? '');
+        }
+
+        // With IdP selection, the IdP settings come from idp_<key>.json instead.
+        if ($this->selectsIdp()) {
+            return $samlSettings;
+        }
+
+        // Fill in the IdP certificate(s) from the cert storage, if not set in config.
+        if (blank($samlSettings['idp']['x509cert'] ?? null)) {
+            $samlSettings['idp']['x509cert'] = trim($certStore->get(CertStore::IDP_CERT) ?? '');
+        }
+        if (empty($samlSettings['idp']['x509certMulti'])) {
+            $certMulti = $certStore->get(CertStore::IDP_CERT_MULTI);
+            $samlSettings['idp']['x509certMulti'] = json_decode($certMulti ?? '', true);
+        }
+
+        return $samlSettings;
+    }
+
+    /**
      * PHP SAML Toolkit settings, checking only the SP settings.
      *
      * @throws Exception
      */
-    private function spSettings(): Settings
+    private function spSettings(array $samlSettings): Settings
     {
         try {
-            return new Settings(config('php-saml-toolkit'), true);
+            return new Settings($samlSettings, true);
         } catch (Exception $e) {
             throw new Exception('Invalid SAML settings: '.$e->getMessage());
         }
@@ -305,7 +340,7 @@ class SamlIdentityManager implements IdentityManager
     public function getMetadata(): ?string
     {
         try {
-            $settings = new Settings(config('php-saml-toolkit'), true);
+            $settings = new Settings($this->samlSettings(), true);
             $metadata = $this->idpSelectionMode() === self::IDP_SELECTION_DISCOVERY
                 ? IdpDiscovery::getDiscoveryMetadata($settings, route('cu-auth.sso-login'))
                 : $settings->getSPMetadata();
@@ -341,7 +376,7 @@ class SamlIdentityManager implements IdentityManager
         }
 
         if (empty($attributes)) {
-            $samlSettings = config('php-saml-toolkit');
+            $samlSettings = $this->samlSettings();
             if ($this->selectsIdp()) {
                 // The issuer is not trusted yet; it only selects which IdP's settings
                 // (and certificate) the response must validate against.

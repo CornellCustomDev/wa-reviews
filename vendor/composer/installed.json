@@ -464,17 +464,17 @@
         },
         {
             "name": "cornell-custom-dev/laravel-cu-auth",
-            "version": "v1.4.0",
-            "version_normalized": "1.4.0.0",
+            "version": "v2.0.1",
+            "version_normalized": "2.0.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CornellCustomDev/CD-LaravelCUAuth.git",
-                "reference": "94a81eed502d9635636eecb2897d7a2341df6e14"
+                "reference": "473837129ee8c4f66697896d2415ab996f947b70"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CornellCustomDev/CD-LaravelCUAuth/zipball/94a81eed502d9635636eecb2897d7a2341df6e14",
-                "reference": "94a81eed502d9635636eecb2897d7a2341df6e14",
+                "url": "https://api.github.com/repos/CornellCustomDev/CD-LaravelCUAuth/zipball/473837129ee8c4f66697896d2415ab996f947b70",
+                "reference": "473837129ee8c4f66697896d2415ab996f947b70",
                 "shasum": ""
             },
             "require": {
@@ -489,8 +489,8 @@
                 "orchestra/testbench": "^10.0|^11.0",
                 "phpunit/phpunit": "^11.5|^12.5"
             },
-            "time": "2026-11-25T00:13:30+00:00",
-            "published-time": "2026-11-25T00:25:03+00:00",
+            "time": "2026-12-02T20:34:53+00:00",
+            "published-time": "2026-12-02T20:38:36+00:00",
             "type": "library",
             "extra": {
                 "laravel": {
@@ -512,7 +512,7 @@
             "description": "A Laravel package for authentication and identity management at Cornell University",
             "support": {
                 "issues": "https://github.com/CornellCustomDev/CD-LaravelCUAuth/issues",
-                "source": "https://github.com/CornellCustomDev/CD-LaravelCUAuth/tree/v1.4.0"
+                "source": "https://github.com/CornellCustomDev/CD-LaravelCUAuth/tree/v2.0.1"
             },
             "install-path": "../cornell-custom-dev/laravel-cu-auth"
         },
