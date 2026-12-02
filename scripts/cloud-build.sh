@@ -72,7 +72,7 @@ fi
 # the IdP settings. Without them it creates a new key pair on every build.
 if [ -d vendor/cornell-custom-dev/laravel-cu-auth ]; then
     if [ -n "${SAML_SP_KEY:-}" ] && [ -n "${SAML_SP_CERT:-}" ]; then
-        saml_cert_path="storage/${SAML_CERT_PATH:-app/keys}"
+        saml_cert_path="storage/app/private/${SAML_CERT_PATH:-keys}"
         mkdir -p "$saml_cert_path"
         printf '%s' "$SAML_SP_KEY" | base64 -d > "$saml_cert_path/sp_key.pem"
         printf '%s' "$SAML_SP_CERT" | base64 -d > "$saml_cert_path/sp_cert.pem"

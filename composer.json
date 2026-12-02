@@ -18,7 +18,7 @@
         "ext-dom": "*",
         "ext-libxml": "*",
         "aws/aws-sdk-php": "^3.409",
-        "cornell-custom-dev/laravel-cu-auth": "^1.4.0",
+        "cornell-custom-dev/laravel-cu-auth": "^2.0",
         "cornell-custom-dev/laravel-ldap": "^2.0",
         "google/apiclient": "^2.20",
         "laravel/framework": "^13.43",

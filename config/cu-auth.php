@@ -60,11 +60,12 @@ return [
     | Note: Configuration for the OneLogin SAML PHP Toolkit can be found
     | in config/php-saml-toolkit.php.
     |
-    | The default path of storage/app/keys is ignored by git in a standard
-    | Laravel installation, so typically this does not need to be changed.
+    | The SAML keys and certificates are stored at cert_path on the cert_disk
+    | filesystem disk, which must be private.
     |
     */
-    'cert-path' => storage_path(env('SAML_CERT_PATH', 'app/keys')),
+    'cert_disk' => env('SAML_CERT_DISK', 'local'),
+    'cert_path' => env('SAML_CERT_PATH', 'keys'),
 
     /*
     |--------------------------------------------------------------------------
