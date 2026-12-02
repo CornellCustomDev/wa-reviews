@@ -225,6 +225,7 @@ return array(
     'App\\Console\\Commands\\ParseBestPractices' => $baseDir . '/app/Console/Commands/ParseBestPractices.php',
     'App\\Console\\Commands\\ParseGuidelineTools' => $baseDir . '/app/Console/Commands/ParseGuidelineTools.php',
     'App\\Console\\Commands\\ParseSiteimproveCheckIds' => $baseDir . '/app/Console/Commands/ParseSiteimproveCheckIds.php',
+    'App\\Console\\Commands\\RenamePageContentFiles' => $baseDir . '/app/Console/Commands/RenamePageContentFiles.php',
     'App\\Console\\Commands\\SplitGuidelines' => $baseDir . '/app/Console/Commands/SplitGuidelines.php',
     'App\\Enums\\AIStatus' => $baseDir . '/app/Enums/AIStatus.php',
     'App\\Enums\\AIWisdom' => $baseDir . '/app/Enums/AIWisdom.php',

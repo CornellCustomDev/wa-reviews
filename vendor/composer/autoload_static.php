@@ -964,6 +964,7 @@ class ComposerStaticInite37a90ac25ae3cc5d1d11df271710b95
         'App\\Console\\Commands\\ParseBestPractices' => __DIR__ . '/../..' . '/app/Console/Commands/ParseBestPractices.php',
         'App\\Console\\Commands\\ParseGuidelineTools' => __DIR__ . '/../..' . '/app/Console/Commands/ParseGuidelineTools.php',
         'App\\Console\\Commands\\ParseSiteimproveCheckIds' => __DIR__ . '/../..' . '/app/Console/Commands/ParseSiteimproveCheckIds.php',
+        'App\\Console\\Commands\\RenamePageContentFiles' => __DIR__ . '/../..' . '/app/Console/Commands/RenamePageContentFiles.php',
         'App\\Console\\Commands\\SplitGuidelines' => __DIR__ . '/../..' . '/app/Console/Commands/SplitGuidelines.php',
         'App\\Enums\\AIStatus' => __DIR__ . '/../..' . '/app/Enums/AIStatus.php',
         'App\\Enums\\AIWisdom' => __DIR__ . '/../..' . '/app/Enums/AIWisdom.php',
