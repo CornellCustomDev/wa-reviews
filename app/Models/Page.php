@@ -11,6 +11,12 @@ class Page extends Model
 {
     const string STORAGE_PATH = 'page_content';
 
+    /**
+     * Stored HTML is named as plain text, to avoid issues with storing. The extension carries
+     * no meaning beyond the file name.
+     */
+    const string STORAGE_EXTENSION = '.txt';
+
     protected $fillable = [
         'scope_id',
         'url',
@@ -47,7 +53,7 @@ class Page extends Model
     {
         $dateString = now()->format('Y-m-d_H-i-s');
 
-        return self::STORAGE_PATH . "/$scope_id/$dateString.html";
+        return self::STORAGE_PATH . "/$scope_id/$dateString" . self::STORAGE_EXTENSION;
     }
 
     /**
