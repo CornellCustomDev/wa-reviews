@@ -21,7 +21,8 @@
             "databaseSchema": "production",
             "managedQueue": { "name": "default", "size": "mq.flex.256mb", "scaleToZero": true },
             "storage": [
-                { "bucket": "my-app-production-public", "visibility": "public", "disk": "public" }
+                { "bucket": "my-app-production-public", "visibility": "public", "disk": "public" },
+                { "bucket": "my-app-production-private", "visibility": "private", "disk": "private", "default": true }
             ],
             "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
             "variables": ["APP_KEY", "APP_NAME", "APP_URL", "SESSION_DRIVER"]
@@ -35,18 +36,11 @@
             "databaseSchema": "dev",
             "managedQueue": { "name": "default", "size": "mq.flex.256mb", "scaleToZero": true },
             "storage": [
-                { "bucket": "my-app-staging-public", "visibility": "public", "disk": "public" }
+                { "bucket": "my-app-staging-public", "visibility": "public", "disk": "public" },
+                { "bucket": "my-app-staging-private", "visibility": "private", "disk": "private", "default": true }
             ],
             "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-            "variables": ["APP_KEY", "APP_NAME", "APP_URL", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"],
-            "preview": {
-                "autoDeploy": true,
-                "deleteOnMergeOrClose": true,
-                "compute": "new-scale-to-zero",
-                "database": "shared",
-                "secrets": ["GH_TOKEN", "FLUX_USERNAME", "FLUX_LICENSE_KEY"],
-                "variables": ["APP_NAME", "APP_URL", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"]
-            }
+            "variables": ["APP_KEY", "APP_NAME", "APP_URL", "APP_ENV", "APP_DEBUG", "SESSION_DRIVER"]
         }
     }
 }
