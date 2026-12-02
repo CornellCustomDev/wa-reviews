@@ -162,7 +162,7 @@ digging into a case; the report tabulates only the metrics listed in
 ## Two things to be aware of
 
 **The recommender arm is starved on most machines.** The page HTML it analyses
-lives on the filesystem under `storage/app/page_content`, and a local copy
+lives on the filesystem under `storage/app/private/page_content`, and a local copy
 usually holds a small fraction of it. Cases without page content are skipped at
 extraction, so a recommender dataset built locally is small and most reviewer
 marks go unused. Syncing that directory from production is what unlocks it.
