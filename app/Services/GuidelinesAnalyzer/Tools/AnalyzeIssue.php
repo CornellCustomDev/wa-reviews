@@ -118,7 +118,7 @@ class AnalyzeIssue extends Tool
         // $testingMethods = collect(\App\Enums\TestingMethod::cases())->pluck('value')->join(', ');
 
         $issueContext = $this->guidelinesAnalyzerService->getIssueContext($issue);
-        $guidelinesDocument = Storage::get('guidelines-list.md');
+        $guidelinesDocument = Storage::disk('reference')->get('guidelines-list.md');
 
         return <<<PROMPT
 # Guidelines Document

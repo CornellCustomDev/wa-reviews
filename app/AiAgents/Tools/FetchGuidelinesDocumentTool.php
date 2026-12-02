@@ -12,7 +12,7 @@ class FetchGuidelinesDocumentTool extends BaseTool
     public function handle(array $input): array
     {
         return [
-            'markdown' => Storage::get('guidelines-list.md'),
+            'markdown' => Storage::disk('reference')->get('guidelines-list.md'),
         ];
     }
 }
