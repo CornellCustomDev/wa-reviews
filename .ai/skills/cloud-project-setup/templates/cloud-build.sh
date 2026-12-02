@@ -66,19 +66,10 @@ if [ -f .env ] && grep -q '\${' .env; then
     mv .env.reordered .env
 fi
 
-# SAML keys for cornell-custom-dev/laravel-cu-auth. When the stable service
-# provider keys are supplied (base64-encoded PEM files, exported by the build
-# command), restore them first so generate-keys keeps them and only downloads
-# the IdP settings. Without them it creates a new key pair on every build.
+# SAML keys for cornell-custom-dev/laravel-cu-auth. generate-keys keeps the
+# service provider key pair and IdP settings that are already on the cert disk
+# (the default disk unless SAML_CERT_DISK is set) and creates what is missing.
 if [ -d vendor/cornell-custom-dev/laravel-cu-auth ]; then
-    if [ -n "${SAML_SP_KEY:-}" ] && [ -n "${SAML_SP_CERT:-}" ]; then
-        saml_cert_path="storage/${SAML_CERT_PATH:-app/keys}"
-        mkdir -p "$saml_cert_path"
-        printf '%s' "$SAML_SP_KEY" | base64 -d > "$saml_cert_path/sp_key.pem"
-        printf '%s' "$SAML_SP_CERT" | base64 -d > "$saml_cert_path/sp_cert.pem"
-        chmod 600 "$saml_cert_path/sp_key.pem"
-    fi
-
     php artisan cu-auth:generate-keys
 fi
 
