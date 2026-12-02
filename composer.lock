@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c75b635e871668c56abb0f6cb39f3b77",
+    "content-hash": "1aaf908a275c872ffa625fa7f4ab9814",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -452,16 +452,16 @@
         },
         {
             "name": "cornell-custom-dev/laravel-cu-auth",
-            "version": "v2.0.0",
+            "version": "v2.0.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CornellCustomDev/CD-LaravelCUAuth.git",
-                "reference": "c8937b65f7fcc94a9b6a2912b7f1fd96214cde53"
+                "reference": "473837129ee8c4f66697896d2415ab996f947b70"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CornellCustomDev/CD-LaravelCUAuth/zipball/c8937b65f7fcc94a9b6a2912b7f1fd96214cde53",
-                "reference": "c8937b65f7fcc94a9b6a2912b7f1fd96214cde53",
+                "url": "https://api.github.com/repos/CornellCustomDev/CD-LaravelCUAuth/zipball/473837129ee8c4f66697896d2415ab996f947b70",
+                "reference": "473837129ee8c4f66697896d2415ab996f947b70",
                 "shasum": ""
             },
             "require": {
@@ -496,10 +496,10 @@
             "description": "A Laravel package for authentication and identity management at Cornell University",
             "support": {
                 "issues": "https://github.com/CornellCustomDev/CD-LaravelCUAuth/issues",
-                "source": "https://github.com/CornellCustomDev/CD-LaravelCUAuth/tree/v2.0.0"
+                "source": "https://github.com/CornellCustomDev/CD-LaravelCUAuth/tree/v2.0.1"
             },
-            "time": "2026-12-02T19:59:18+00:00",
-            "published-time": "2026-12-02T20:05:52+00:00"
+            "time": "2026-12-02T20:34:53+00:00",
+            "published-time": "2026-12-02T20:38:36+00:00"
         },
         {
             "name": "cornell-custom-dev/laravel-ldap",

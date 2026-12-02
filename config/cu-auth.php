@@ -61,10 +61,11 @@ return [
     | in config/php-saml-toolkit.php.
     |
     | The SAML keys and certificates are stored at cert_path on the cert_disk
-    | filesystem disk, which must be private.
+    | filesystem disk, which must be private. When cert_disk is not set, the
+    | application's default filesystem disk is used.
     |
     */
-    'cert_disk' => env('SAML_CERT_DISK', 'local'),
+    'cert_disk' => env('SAML_CERT_DISK'),
     'cert_path' => env('SAML_CERT_PATH', 'keys'),
 
     /*
