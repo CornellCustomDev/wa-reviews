@@ -7,6 +7,7 @@ use App\Enums\Assessment;
 use App\Enums\Impact;
 use App\Enums\TestingMethod;
 use App\Events\ItemChanged;
+use App\Models\Concerns\HasImageLinks;
 use Illuminate\Database\Eloquent\Casts\AsHtmlString;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Item extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasImageLinks, SoftDeletes;
 
     protected $fillable = [
         'issue_id',
@@ -46,6 +47,26 @@ class Item extends Model
         'ai_reasoning' => AsHtmlString::class,
         'ai_status' => AIStatus::class,
     ];
+
+    public function imageDirectory(): string
+    {
+        return "issues/$this->issue_id/$this->id";
+    }
+
+    public function imageIssue(): Issue
+    {
+        return $this->issue;
+    }
+
+    protected function imageRoute(string $filename): string
+    {
+        return route('issue.item.file', [$this->issue_id, $this->id, $filename]);
+    }
+
+    protected function sharedImageRoute(string $filename): string
+    {
+        return $this->signedImageRoute('shared.issue.item.file', [$this->issue_id, $this->id, $filename]);
+    }
 
     public function issue(): BelongsTo
     {

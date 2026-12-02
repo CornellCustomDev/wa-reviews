@@ -9,6 +9,7 @@ use App\Enums\Impact;
 use App\Enums\IssueStatus;
 use App\Enums\TestingMethod;
 use App\Events\IssueChanged;
+use App\Models\Concerns\HasImageLinks;
 use Illuminate\Database\Eloquent\Casts\AsHtmlString;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +21,7 @@ use InvalidArgumentException;
 
 class Issue extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasImageLinks, SoftDeletes;
 
     const string INSTANCE_DIVIDER = '.';
 
@@ -85,6 +86,26 @@ class Issue extends Model
                 $issue->setGuidelineInstance($issue->guideline_instance);
             }
         });
+    }
+
+    public function imageDirectory(): string
+    {
+        return "issues/$this->id";
+    }
+
+    public function imageIssue(): Issue
+    {
+        return $this;
+    }
+
+    protected function imageRoute(string $filename): string
+    {
+        return route('issue.file', [$this->id, $filename]);
+    }
+
+    protected function sharedImageRoute(string $filename): string
+    {
+        return $this->signedImageRoute('shared.issue.file', [$this->id, $filename]);
     }
 
     public function project(): BelongsTo

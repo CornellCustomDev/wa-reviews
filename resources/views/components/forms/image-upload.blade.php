@@ -11,23 +11,23 @@
     <!-- Show previews of selected images -->
     @if ($existingImages || data_get($this, $name))
         <div class="flex flex-wrap gap-4 mt-2 mb-4">
-            @foreach ($existingImages as $imagePath)
+            @foreach ($existingImages as $imagePath => $imageUrl)
                 @php($imageName = pathinfo($imagePath, PATHINFO_BASENAME))
                 <div class="relative mt-2" data-file-preview>
                     <div class="relative border border-cds-gray-900 p-px">
                         @php($fileType = pathinfo($imagePath, PATHINFO_EXTENSION))
                         @if(in_array($fileType, ['pdf', 'eml']))
                             <div class="max-w-60 bg-black/60 text-white text-center p-2">
-                                <a href="{{ $imagePath }}" class="text-white" target="_blank" rel="noopener noreferrer">
+                                <a href="{{ $imageUrl }}" class="text-white" target="_blank" rel="noopener noreferrer">
                                     <i class="fa fa-file"></i> {{ $imageName }}
                                 </a>
                             </div>
                         @else
                             @if(in_array($fileType, ['mp4', 'webm']))
-                                <video src="{{ $imagePath }}" class="max-w-60" controls></video>
+                                <video src="{{ $imageUrl }}" class="max-w-60" controls></video>
                             @else
                                 <img
-                                    src="{{ $imagePath }}"
+                                    src="{{ $imageUrl }}"
                                     alt="Preview of image: {{ $imageName }}"
                                     class="max-w-60"
                                 />

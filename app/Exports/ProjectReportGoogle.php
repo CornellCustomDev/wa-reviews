@@ -69,8 +69,8 @@ class ProjectReportGoogle
         foreach (SheetLinks::invalidLinksInHtml($issue->testing) as $link) {
             $invalidLinks[] = 'Testing: "' . $link['text'] . '"';
         }
-        foreach ($issue->image_links ?? [] as $imagePath) {
-            if (! SheetLinks::isValid($imagePath)) {
+        foreach ($issue->sharedImageUrls() as $imagePath => $imageUrl) {
+            if (! SheetLinks::isValid($imageUrl)) {
                 $invalidLinks[] = "Images: $imagePath";
             }
         }
@@ -236,11 +236,11 @@ class ProjectReportGoogle
             $linksText = '';
             $linksFormat = [];
             if ($issue->image_links) {
-                foreach ($issue->image_links as $imagePath) {
+                foreach ($issue->sharedImageUrls() as $imagePath => $imageUrl) {
                     $filename = pathinfo($imagePath, PATHINFO_BASENAME);
                     $linksFormat[] = Sheet::textFormatRun(
                         Str::length($linksText),
-                        Sheet::textFormat(link: $imagePath)
+                        Sheet::textFormat(link: $imageUrl)
                     );
                     $linksText .= $filename . "\n";
                 }

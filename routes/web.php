@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\IssueFileController;
 use App\Http\Controllers\ReportGoogleController;
 use App\Http\Controllers\ReportRawController;
 use App\Livewire\Ai\AnalyzePage;
@@ -46,6 +47,11 @@ Route::group(['middleware' => [CUAuth::class]], function () {
 Route::get('/help', fn () => view('help'))->name('help');
 Route::get('/updates', fn () => view('updates'))->name('updates');
 
+Route::prefix('shared/issue/{issue}')->name('shared.issue.')->middleware('signed:relative')->group(function () {
+    Route::get('/file/{filename}', [IssueFileController::class, 'sharedIssue'])->name('file');
+    Route::get('/item/{item}/file/{filename}', [IssueFileController::class, 'sharedItem'])->name('item.file');
+});
+
 Route::group(['middleware' => [CUAuth::class]], function () {
     Route::get('projects/', ViewProjects::class)->name('projects')->can('view-any', Project::class);
     Route::prefix('project')->name('project.')->group(function () {
@@ -72,6 +78,8 @@ Route::group(['middleware' => [CUAuth::class]], function () {
         Route::get('/edit', UpdateIssue::class)->name('edit')->can('update', 'issue');
         Route::get('/item/create', CreateItem::class)->name('item.create')->can('update', 'issue');
         Route::get('/item/{item}/edit', UpdateItem::class)->name('item.edit')->can('update', 'issue');
+        Route::get('/file/{filename}', [IssueFileController::class, 'issue'])->name('file')->can('view', 'issue');
+        Route::get('/item/{item}/file/{filename}', [IssueFileController::class, 'item'])->name('item.file')->can('view', 'issue');
     });
 
     Route::prefix('teams')->name('teams.')->group(function () {

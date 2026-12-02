@@ -35,10 +35,10 @@
 
                     @if(!empty($item->image_links))
                         <div class="flex flex-wrap gap-1 mt-1">
-                            @foreach(Arr::wrap($item->image_links) as $imagePath)
-                                @if(!Str::contains($imagePath, config('app.url')))
+                            @foreach($item->imageUrls() as $imagePath => $imageUrl)
+                                @if($item->isExternalImageLink($imagePath))
                                     <flux:subheading class="items-center">
-                                    <a href="{{ $imagePath }}" target="_blank">
+                                    <a href="{{ $imageUrl }}" target="_blank">
                                         Image {{ $loop->iteration }}
                                     </a> <flux:icon.arrow-top-right-on-square class="inline-block -mt-1" variant="micro" />
                                     </flux:subheading>
@@ -46,10 +46,10 @@
                                 @endif
                                 @php($imageName = pathinfo($imagePath, PATHINFO_BASENAME))
                                 <flux:tooltip position="bottom" class="align-middle">
-                                    <flux:button wire:click="viewImage('{{ $imagePath }}')" :loading="false" class="px-0.5! w-24 h-24 overflow-hidden hover:border-cds-blue-900">
+                                    <flux:button wire:click="viewImage('{{ $imageUrl }}')" :loading="false" class="px-0.5! w-24 h-24 overflow-hidden hover:border-cds-blue-900">
                                         <div class="relative w-full h-full">
                                             <img
-                                                src="{{ $imagePath }}"
+                                                src="{{ $imageUrl }}"
                                                 alt="Preview of image: {{ $imageName }}"
                                                 class="absolute top-0.5 left-0 object-cover object-top rounded-sm"
                                             />
@@ -113,7 +113,7 @@
     </flux:modal>
     <flux:modal name="view-image" class="max-w-4xl" wire:close="closeImage()">
         @if ($selectedImage)
-            <flux:subheading class="mb-2">{{ basename($selectedImage) }}</flux:subheading>
+            <flux:subheading class="mb-2">{{ rawurldecode(basename($selectedImage)) }}</flux:subheading>
             <div class="border border-cds-gray-900">
                 <img src="{{ $selectedImage }}" alt="Selected Image" class="w-full h-auto">
             </div>

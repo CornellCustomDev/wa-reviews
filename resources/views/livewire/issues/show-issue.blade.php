@@ -65,10 +65,10 @@
 
             @if(!empty($issue->image_links))
                 <div class="flex flex-wrap gap-1 mt-1 mb-4">
-                    @foreach(Arr::wrap($issue->image_links) as $imagePath)
-                        @if(!Str::contains($imagePath, config('app.url')))
+                    @foreach($issue->imageUrls() as $imagePath => $imageUrl)
+                        @if($issue->isExternalImageLink($imagePath))
                             <flux:subheading class="items-center">
-                                <a href="{{ $imagePath }}" target="_blank">
+                                <a href="{{ $imageUrl }}" target="_blank">
                                     Image {{ $loop->iteration }}
                                 </a>
                                 <flux:icon.arrow-top-right-on-square class="inline-block -mt-1"
@@ -81,7 +81,7 @@
                         @php($imageName = pathinfo($imagePath, PATHINFO_BASENAME))
                         @if(in_array($fileType, ['pdf', 'eml']))
                             <div class="max-w-60 bg-black/60 text-white text-center p-2">
-                                <a href="{{ $imagePath }}" class="text-white" target="_blank"
+                                <a href="{{ $imageUrl }}" class="text-white" target="_blank"
                                    rel="noopener noreferrer">
                                     <i class="fa fa-file"></i> {{ $imageName }}
                                 </a>
@@ -89,7 +89,7 @@
                         @else
                             @if(in_array($fileType, ['mp4', 'webm']))
                                 <div class="relative">
-                                    <video src="{{ $imagePath }}" class="max-w-60" controls></video>
+                                    <video src="{{ $imageUrl }}" class="max-w-60" controls></video>
                                     <div
                                         class="absolute bottom-0 left-0 w-full bg-black/60 text-white text-center p-1">
                                         {{ $imageName }}
@@ -97,11 +97,11 @@
                                 </div>
                             @else
                                 <flux:tooltip position="bottom" class="align-middle">
-                                    <flux:button wire:click="viewImage('{{ $imagePath }}')" :loading="false"
+                                    <flux:button wire:click="viewImage('{{ $imageUrl }}')" :loading="false"
                                                  class="px-0.5! w-24 h-24 overflow-hidden hover:border-cds-blue-900">
                                         <div class="relative w-full h-full">
                                             <img
-                                                src="{{ $imagePath }}"
+                                                src="{{ $imageUrl }}"
                                                 alt="Preview of image: {{ $imageName }}"
                                                 class="absolute top-0.5 left-0 object-cover object-top rounded-sm"
                                             />
@@ -217,7 +217,7 @@
 
     <flux:modal name="view-image" class="max-w-4xl" wire:close="closeImage()">
         @if ($selectedImage)
-            <flux:subheading class="mb-2">{{ basename($selectedImage) }}</flux:subheading>
+            <flux:subheading class="mb-2">{{ rawurldecode(basename($selectedImage)) }}</flux:subheading>
             <div class="border border-cds-gray-900">
                 <img src="{{ $selectedImage }}" alt="Selected Image" class="w-full h-auto">
             </div>

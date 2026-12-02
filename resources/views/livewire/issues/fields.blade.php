@@ -114,6 +114,6 @@
 <x-forms.image-upload
     label="Image examples"
     wire:model.live="form.images"
-    :existing-images="$this->form->image_links"
+    :existing-images="$this->form->existingImageUrls()"
     accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.pdf,.eml"
 />

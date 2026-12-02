@@ -17,7 +17,6 @@ use App\Models\SiaRule;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Validate;
-use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Form;
 use Symfony\Component\Uid\Ulid;
@@ -53,19 +52,7 @@ class IssueForm extends Form
     public ?bool $content_issue = false;
     public ?Impact $impact;
 
-    private $storage;
-
     public Collection $scopeOptions;
-
-    public function __construct(
-        protected Component $component,
-        protected $propertyName
-    )
-    {
-        parent::__construct($component, $this->propertyName);
-
-        $this->storage = Storage::disk('public');
-    }
 
     public static function getGuidelineSelectArray(): array
     {
@@ -157,8 +144,7 @@ class IssueForm extends Form
         $image_links = [];
         /** @var TemporaryUploadedFile $file */
         foreach ($this->images as $file) {
-            $storedFilename = $file->storeAs("issues/{$this->issue->id}", $file->getClientOriginalName(), 'public');
-            $image_links[] = $this->storage->url($storedFilename);
+            $image_links[] = $file->storeAs($this->issue->imageDirectory(), $file->getClientOriginalName());
         }
         $this->issue->image_links = $image_links;
         $this->issue->save();
@@ -181,21 +167,14 @@ class IssueForm extends Form
     {
         $this->validate();
 
-        $path = "issues/{$this->issue->id}";
         foreach ($this->imagesToRemove as $filename) {
-            $this->storage->delete("$path/$filename");
-            if (empty($this->storage->allFiles($path))) {
-                $this->storage->deleteDirectory($path);
-            }
-            $issuePath = dirname($path);
-            if (empty($this->storage->allFiles($issuePath))) {
-                $this->storage->deleteDirectory($issuePath);
-            }
+            $this->issue->deleteImageFile($filename);
         }
 
         $attributes = $this->all();
         $attributes['scope_id'] = $attributes['scope_id'] ?: null;
         $attributes['ai_status'] = AIStatus::Modified;
+        $attributes['image_links'] = $this->keptImageLinks();
 
         /** @var TemporaryUploadedFile $file */
         foreach ($this->images as $file) {
@@ -203,9 +182,9 @@ class IssueForm extends Form
             if ($this->isDuplicate($originalName, $file)) {
                 continue;
             }
-            $storedFilename = $file->storeAs($path, $originalName, 'public');
-            $attributes['image_links'][] = $this->storage->url($storedFilename);
+            $attributes['image_links'][] = $file->storeAs($this->issue->imageDirectory(), $originalName);
         }
+        $attributes['image_links'] = array_values(array_unique($attributes['image_links']));
         $this->issue->update($attributes);
 
         event(new IssueChanged($this->issue, 'updated'));
@@ -230,14 +209,39 @@ class IssueForm extends Form
 
     public function removeExistingImage(string $filename): void
     {
-        $path = "issues/{$this->issue->id}";
-        if (!$this->storage->exists("$path/$filename")) {
+        $filename = basename($filename);
+        $link = $this->issue->imageDirectory().'/'.$filename;
+        if (! in_array($link, $this->image_links ?? [], true)) {
             return;
         }
 
-        $url = $this->storage->url("$path/$filename");
-        $this->image_links = array_diff($this->image_links, [$url]);
+        $this->image_links = array_values(array_diff($this->image_links, [$link]));
         $this->imagesToRemove[] = $filename;
+    }
+
+    /**
+     * URLs for previewing the images that are still attached, keyed by their link.
+     *
+     * @return array<string, string>
+     */
+    public function existingImageUrls(): array
+    {
+        if (! isset($this->issue)) {
+            return [];
+        }
+
+        return array_intersect_key($this->issue->imageUrls(), array_flip($this->image_links ?? []));
+    }
+
+    /**
+     * The saved links the user has not removed. `image_links` travels through the browser, so it can
+     * only take links away from what is saved, never add to it.
+     *
+     * @return list<string>
+     */
+    private function keptImageLinks(): array
+    {
+        return array_values(array_intersect($this->issue->image_links ?? [], $this->image_links ?? []));
     }
 
     private function isDuplicate(string $originalName, TemporaryUploadedFile $file): bool
@@ -245,13 +249,12 @@ class IssueForm extends Form
         if (empty($this->image_links)) {
             return false;
         }
-        $tempFilepath = $file->getRealPath();
-        $path = "issues/{$this->issue->id}";
 
-        return collect($this->image_links)
-            ->map(fn ($url) => basename($url))
-            ->filter(fn ($filename) => $filename === $originalName)
-            ->filter(fn ($filename) => md5_file($tempFilepath) === md5_file($this->storage->path("$path/$filename")))
-            ->isNotEmpty();
+        $existing = $this->issue->imageDirectory().'/'.$originalName;
+
+        return in_array($existing, $this->image_links, true)
+            && Storage::exists($existing)
+            && Storage::size($existing) === $file->getSize()
+            && md5(Storage::get($existing)) === md5($file->get());
     }
 }
