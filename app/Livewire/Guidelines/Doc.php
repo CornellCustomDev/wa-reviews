@@ -13,7 +13,7 @@ class Doc extends Component
     public function render()
     {
         return view('livewire.guidelines.doc', [
-            'guidelines' => Str::of(Storage::get('guidelines.md'))->markdown(),
+            'guidelines' => Str::of(Storage::disk('reference')->get('guidelines.md'))->markdown(),
         ]);
     }
 }

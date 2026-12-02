@@ -12,7 +12,7 @@ class SplitGuidelines extends Command
 
     public function handle()
     {
-        $allGuidelines = Storage::get('guidelines-list.md');
+        $allGuidelines = Storage::disk('reference')->get('guidelines-list.md');
 
         // Split the guidelines at the ## heading,
         $splitList = preg_split('/##\s+(\d+\.\s+[^\n]+)\n\n/', $allGuidelines, -1, PREG_SPLIT_DELIM_CAPTURE);

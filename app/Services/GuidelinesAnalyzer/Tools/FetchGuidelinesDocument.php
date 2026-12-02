@@ -20,7 +20,7 @@ class FetchGuidelinesDocument extends Tool
     public function call(?string $arguments = null): array
     {
         return [
-            'markdown' => Storage::get('guidelines-list.md'),
+            'markdown' => Storage::disk('reference')->get('guidelines-list.md'),
         ];
     }
 }
