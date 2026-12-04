@@ -55,6 +55,24 @@ class ItemFormTest extends FeatureTestCase
         Storage::disk('public')->assertMissing($path);
     }
 
+    #[Test]
+    public function update_removes_link_to_missing_file_and_keeps_external_link(): void
+    {
+        Storage::fake('public');
+        $this->getLoggedInTestUser([Roles::Reviewer]);
+        $item = Item::factory()->create(['guideline_id' => $this->createGuidelineId()]);
+        $item->update(['image_links' => ["issues/$item->issue_id/$item->id/missing.png", 'https://example.com/external.png']]);
+        $form = Livewire::test(ComponentWithForm::class, ['formClass' => ItemForm::class])
+            ->set('form.images', [])
+            ->instance()->form;
+        $form->setModel($item);
+
+        $form->removeExistingImage('missing.png');
+        $form->update();
+
+        $this->assertSame(['https://example.com/external.png'], $item->fresh()->image_links);
+    }
+
     private function createGuidelineId(): int
     {
         $id = Guideline::max('id') + 1;
