@@ -71,6 +71,27 @@ class HasImagesTest extends FeatureTestCase
     }
 
     #[Test]
+    public function uploads_use_the_configured_uploads_disk(): void
+    {
+        Storage::fake('public');
+        Storage::fake('previews_public', ['url' => 'https://previews.example']);
+        config(['filesystems.app_disks.uploads' => 'previews_public']);
+        $issue = new Issue;
+        $issue->id = 7;
+
+        $issue->addImage(UploadedFile::fake()->image('screenshot.png'));
+        [$image] = $issue->images();
+
+        Storage::disk('previews_public')->assertExists('issues/7/screenshot.png');
+        Storage::disk('public')->assertMissing('issues/7/screenshot.png');
+        $this->assertSame('https://previews.example/issues/7/screenshot.png', $image->url);
+
+        $issue->removeImage('screenshot.png');
+
+        Storage::disk('previews_public')->assertMissing('issues/7/screenshot.png');
+    }
+
+    #[Test]
     public function remove_image_keeps_the_other_files_and_links(): void
     {
         Storage::fake('public');

@@ -3,10 +3,9 @@
 namespace App\Models\Concerns;
 
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 
 /**
- * For a model with an `image_links` attribute, which holds paths on the public disk for uploads
+ * For a model with an `image_links` attribute, which holds paths on the uploads disk for uploads
  * and absolute URLs for external links. Adding or removing an upload keeps the files and
  * the attribute in step; the caller saves the model.
  */
@@ -21,7 +20,7 @@ trait HasImages
     }
 
     /**
-     * The directory on the public disk that holds this model's uploads.
+     * The directory on the uploads disk that holds this model's uploads.
      */
     abstract public function imageDirectory(): string;
 
@@ -35,7 +34,7 @@ trait HasImages
      */
     public function addImage(UploadedFile $file): void
     {
-        $path = $file->storeAs($this->imageDirectory(), $file->getClientOriginalName(), 'public');
+        $path = ImageLink::disk()->putFileAs($this->imageDirectory(), $file, $file->getClientOriginalName());
 
         if (! in_array($path, $this->image_links ?? [])) {
             $this->image_links = [...$this->image_links ?? [], $path];
@@ -47,7 +46,7 @@ trait HasImages
      */
     public function removeImage(string $filename): void
     {
-        $storage = Storage::disk('public');
+        $storage = ImageLink::disk();
         $path = $this->imagePath($filename);
 
         $this->image_links = array_values(array_diff($this->image_links ?? [], [$path]));

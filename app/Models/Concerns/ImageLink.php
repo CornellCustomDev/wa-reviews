@@ -2,6 +2,7 @@
 
 namespace App\Models\Concerns;
 
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -10,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 final readonly class ImageLink
 {
     /**
-     * Every upload's path on the public disk starts with this, which tells it apart from an external link.
+     * Every upload's path on the uploads disk starts with this, which tells it apart from an external link.
      */
     public const string UPLOAD_PREFIX = 'issues/';
 
@@ -22,18 +23,26 @@ final readonly class ImageLink
     ) {}
 
     /**
-     * Resolves a stored value: a path on the public disk for an upload, or an external link (from checklist imports).
+     * Resolves a stored value: a path on the uploads disk for an upload, or an external link (from checklist imports).
      */
     public static function from(string $link): self
     {
         $isUpload = str_starts_with($link, self::UPLOAD_PREFIX);
 
         return new self(
-            url: $isUpload ? Storage::disk('public')->url($link) : $link,
+            url: $isUpload ? self::disk()->url($link) : $link,
             name: pathinfo($link, PATHINFO_BASENAME),
             extension: pathinfo($link, PATHINFO_EXTENSION),
             isUpload: $isUpload,
         );
+    }
+
+    /**
+     * The disk that uploads are stored on, named by `filesystems.app_disks.uploads`.
+     */
+    public static function disk(): Filesystem
+    {
+        return Storage::disk(config('filesystems.app_disks.uploads'));
     }
 
     /**

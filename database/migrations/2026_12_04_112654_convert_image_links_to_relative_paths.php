@@ -1,8 +1,8 @@
 <?php
 
+use App\Models\Concerns\ImageLink;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 return new class extends Migration
 {
@@ -29,7 +29,7 @@ return new class extends Migration
     {
         $this->convertImageLinks(
             fn (string $link): string => str_starts_with($link, 'issues/')
-                ? Storage::disk('public')->url($link)
+                ? ImageLink::disk()->url($link)
                 : $link
         );
     }
