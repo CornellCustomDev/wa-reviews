@@ -17,6 +17,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Application Disks
+    |--------------------------------------------------------------------------
+    |
+    | The disks the application keeps its own files on. When set, "default"
+    | replaces the default disk once the disks are configured. "uploads"
+    | holds the images attached to issues and items.
+    |
+    */
+
+    'app_disks' => [
+        'default' => env('DEFAULT_DISK'),
+        'uploads' => env('UPLOADS_DISK', 'public'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
     |
