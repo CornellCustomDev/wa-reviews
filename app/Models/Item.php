@@ -7,6 +7,8 @@ use App\Enums\Assessment;
 use App\Enums\Impact;
 use App\Enums\TestingMethod;
 use App\Events\ItemChanged;
+use App\Models\Concerns\HasImages;
+use App\Models\Concerns\ImageLink;
 use Illuminate\Database\Eloquent\Casts\AsHtmlString;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Item extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasImages, SoftDeletes;
 
     protected $fillable = [
         'issue_id',
@@ -102,5 +104,10 @@ class Item extends Model
     {
         $this->ai_status = AIStatus::Modified;
         $this->save();
+    }
+
+    public function imageDirectory(): string
+    {
+        return ImageLink::UPLOAD_PREFIX.$this->issue_id.'/'.$this->id;
     }
 }

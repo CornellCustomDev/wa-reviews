@@ -9,6 +9,8 @@ use App\Enums\Impact;
 use App\Enums\IssueStatus;
 use App\Enums\TestingMethod;
 use App\Events\IssueChanged;
+use App\Models\Concerns\HasImages;
+use App\Models\Concerns\ImageLink;
 use Illuminate\Database\Eloquent\Casts\AsHtmlString;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +22,7 @@ use InvalidArgumentException;
 
 class Issue extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasImages, SoftDeletes;
 
     const string INSTANCE_DIVIDER = '.';
 
@@ -252,5 +254,10 @@ class Issue extends Model
         $this->items
             ->filter(fn (Item $item) => $item->hasUnreviewedAI())
             ->each(fn (Item $item) => $item->markAiRejected());
+    }
+
+    public function imageDirectory(): string
+    {
+        return ImageLink::UPLOAD_PREFIX.$this->id;
     }
 }
