@@ -92,7 +92,7 @@ class User extends Authenticatable implements LaratrustUser
     {
         $user = new User;
         $user->name = $ldapData->name();
-        $user->email = $ldapData->email();
+        $user->email = $ldapData->primaryEmail();
         $user->uid = $ldapData->principalName();
         $user->password = Hash::make('password');
         $user->save();
