@@ -11,29 +11,27 @@
     <!-- Show previews of selected images -->
     @if ($existingImages || data_get($this, $name))
         <div class="flex flex-wrap gap-4 mt-2 mb-4">
-            @foreach ($existingImages as $imagePath)
-                @php($imageName = pathinfo($imagePath, PATHINFO_BASENAME))
+            @foreach ($existingImages as $image)
                 <div class="relative mt-2" data-file-preview>
                     <div class="relative border border-cds-gray-900 p-px">
-                        @php($fileType = pathinfo($imagePath, PATHINFO_EXTENSION))
-                        @if(in_array($fileType, ['pdf', 'eml']))
+                        @if(in_array($image->extension, ['pdf', 'eml']))
                             <div class="max-w-60 bg-black/60 text-white text-center p-2">
-                                <a href="{{ $imagePath }}" class="text-white" target="_blank" rel="noopener noreferrer">
-                                    <i class="fa fa-file"></i> {{ $imageName }}
+                                <a href="{{ $image->url }}" class="text-white" target="_blank" rel="noopener noreferrer">
+                                    <i class="fa fa-file"></i> {{ $image->name }}
                                 </a>
                             </div>
                         @else
-                            @if(in_array($fileType, ['mp4', 'webm']))
-                                <video src="{{ $imagePath }}" class="max-w-60" controls></video>
+                            @if(in_array($image->extension, ['mp4', 'webm']))
+                                <video src="{{ $image->url }}" class="max-w-60" controls></video>
                             @else
                                 <img
-                                    src="{{ $imagePath }}"
-                                    alt="Preview of image: {{ $imageName }}"
+                                    src="{{ $image->url }}"
+                                    alt="Preview of image: {{ $image->name }}"
                                     class="max-w-60"
                                 />
                             @endif
                             <div class="absolute bottom-0 left-0 w-full bg-black/60 text-white text-center p-1">
-                                {{ $imageName }}
+                                {{ $image->name }}
                             </div>
                         @endif
                     </div>
@@ -42,8 +40,8 @@
                         size="xs"
                         class="absolute! top-2 right-2"
                         icon="x-mark"
-                        tooltip="Remove {{ $imageName }}"
-                        x-on:click="removeExistingImage('{{ $imageName }}')"
+                        tooltip="Remove {{ $image->name }}"
+                        x-on:click="removeExistingImage('{{ $image->name }}')"
                     />
                 </div>
             @endforeach

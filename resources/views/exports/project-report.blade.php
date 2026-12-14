@@ -121,11 +121,11 @@
                 </td>
                 <td>
                     @if($issue->image_links)
-                        @foreach($issue->image_links as $imagePath)
+                        @foreach($issue->images() as $image)
                             @if($format != 'xlsx')
-                                <a href="{{ $imagePath }}">{{ pathinfo($imagePath, PATHINFO_BASENAME) }}</a>
+                                <a href="{{ $image->url }}">{{ $image->name }}</a>
                             @else
-                                {{ $imagePath }}
+                                {{ $image->url }}
                             @endif
                             @if (!$loop->last)<br>@endif
                         @endforeach
