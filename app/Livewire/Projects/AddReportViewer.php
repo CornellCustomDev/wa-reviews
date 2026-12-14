@@ -28,11 +28,11 @@ class AddReportViewer extends Component
             $searchFilter = "(|(uid=$this->search*)(displayname=*$this->search*)(mail=$this->search*))";
             $result = (Str::of($this->search)->length() > 3) ? LdapSearch::search($searchFilter) : null;
             $ldapUsers = collect($result)
-                ->filter(fn ($ldapData) => $ldapData->email)
+                ->filter(fn ($ldapData) => $ldapData->primaryEmail())
                 ->mapWithKeys(fn (LdapData $ldapData) => [
                     $ldapData->principalName() => new User([
                         'name' => $ldapData->name(),
-                        'email' => $ldapData->email(),
+                        'email' => $ldapData->primaryEmail(),
                     ])
                 ]);
         } catch (Exception $e) {
