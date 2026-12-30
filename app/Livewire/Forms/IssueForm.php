@@ -14,10 +14,9 @@ use App\Models\Issue;
 use App\Models\Item;
 use App\Models\Project;
 use App\Models\SiaRule;
+use App\Models\Concerns\ImageLink;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Validate;
-use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Form;
 use Symfony\Component\Uid\Ulid;
@@ -53,19 +52,7 @@ class IssueForm extends Form
     public ?bool $content_issue = false;
     public ?Impact $impact;
 
-    private $storage;
-
     public Collection $scopeOptions;
-
-    public function __construct(
-        protected Component $component,
-        protected $propertyName
-    )
-    {
-        parent::__construct($component, $this->propertyName);
-
-        $this->storage = Storage::disk('public');
-    }
 
     public static function getGuidelineSelectArray(): array
     {
@@ -154,13 +141,10 @@ class IssueForm extends Form
             $this->issue->save();
         }
 
-        $image_links = [];
         /** @var TemporaryUploadedFile $file */
         foreach ($this->images as $file) {
-            $storedFilename = $file->storeAs("issues/{$this->issue->id}", $file->getClientOriginalName(), 'public');
-            $image_links[] = $this->storage->url($storedFilename);
+            $this->issue->addImage($file);
         }
-        $this->issue->image_links = $image_links;
         $this->issue->save();
 
         event(new IssueChanged($this->issue, 'created'));
@@ -181,32 +165,19 @@ class IssueForm extends Form
     {
         $this->validate();
 
-        $path = "issues/{$this->issue->id}";
-        foreach ($this->imagesToRemove as $filename) {
-            $this->storage->delete("$path/$filename");
-            if (empty($this->storage->allFiles($path))) {
-                $this->storage->deleteDirectory($path);
-            }
-            $issuePath = dirname($path);
-            if (empty($this->storage->allFiles($issuePath))) {
-                $this->storage->deleteDirectory($issuePath);
-            }
-        }
-
         $attributes = $this->all();
         $attributes['scope_id'] = $attributes['scope_id'] ?: null;
         $attributes['ai_status'] = AIStatus::Modified;
+        $this->issue->fill($attributes);
 
+        foreach ($this->imagesToRemove as $filename) {
+            $this->issue->removeImage($filename);
+        }
         /** @var TemporaryUploadedFile $file */
         foreach ($this->images as $file) {
-            $originalName = $file->getClientOriginalName();
-            if ($this->isDuplicate($originalName, $file)) {
-                continue;
-            }
-            $storedFilename = $file->storeAs($path, $originalName, 'public');
-            $attributes['image_links'][] = $this->storage->url($storedFilename);
+            $this->issue->addImage($file);
         }
-        $this->issue->update($attributes);
+        $this->issue->save();
 
         event(new IssueChanged($this->issue, 'updated'));
 
@@ -228,30 +199,27 @@ class IssueForm extends Form
         }
     }
 
+    /**
+     * The images as edited so far, without those marked for removal.
+     *
+     * @return list<ImageLink>
+     */
+    public function images(): array
+    {
+        return ImageLink::list($this->image_links);
+    }
+
+    /**
+     * Marks an uploaded image for removal when the form is saved.
+     */
     public function removeExistingImage(string $filename): void
     {
-        $path = "issues/{$this->issue->id}";
-        if (!$this->storage->exists("$path/$filename")) {
+        $path = $this->issue->imagePath($filename);
+        if (! in_array($path, $this->image_links ?? [])) {
             return;
         }
 
-        $url = $this->storage->url("$path/$filename");
-        $this->image_links = array_diff($this->image_links, [$url]);
+        $this->image_links = array_values(array_diff($this->image_links, [$path]));
         $this->imagesToRemove[] = $filename;
-    }
-
-    private function isDuplicate(string $originalName, TemporaryUploadedFile $file): bool
-    {
-        if (empty($this->image_links)) {
-            return false;
-        }
-        $tempFilepath = $file->getRealPath();
-        $path = "issues/{$this->issue->id}";
-
-        return collect($this->image_links)
-            ->map(fn ($url) => basename($url))
-            ->filter(fn ($filename) => $filename === $originalName)
-            ->filter(fn ($filename) => md5_file($tempFilepath) === md5_file($this->storage->path("$path/$filename")))
-            ->isNotEmpty();
     }
 }

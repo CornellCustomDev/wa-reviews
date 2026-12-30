@@ -35,28 +35,27 @@
 
                     @if(!empty($item->image_links))
                         <div class="flex flex-wrap gap-1 mt-1">
-                            @foreach(Arr::wrap($item->image_links) as $imagePath)
-                                @if(!Str::contains($imagePath, config('app.url')))
+                            @foreach($item->images() as $image)
+                                @if(!$image->isUpload)
                                     <flux:subheading class="items-center">
-                                    <a href="{{ $imagePath }}" target="_blank">
+                                    <a href="{{ $image->url }}" target="_blank">
                                         Image {{ $loop->iteration }}
                                     </a> <flux:icon.arrow-top-right-on-square class="inline-block -mt-1" variant="micro" />
                                     </flux:subheading>
                                     @continue
                                 @endif
-                                @php($imageName = pathinfo($imagePath, PATHINFO_BASENAME))
                                 <flux:tooltip position="bottom" class="align-middle">
-                                    <flux:button wire:click="viewImage('{{ $imagePath }}')" :loading="false" class="px-0.5! w-24 h-24 overflow-hidden hover:border-cds-blue-900">
+                                    <flux:button wire:click="viewImage('{{ $image->url }}')" :loading="false" class="px-0.5! w-24 h-24 overflow-hidden hover:border-cds-blue-900">
                                         <div class="relative w-full h-full">
                                             <img
-                                                src="{{ $imagePath }}"
-                                                alt="Preview of image: {{ $imageName }}"
+                                                src="{{ $image->url }}"
+                                                alt="Preview of image: {{ $image->name }}"
                                                 class="absolute top-0.5 left-0 object-cover object-top rounded-sm"
                                             />
                                         </div>
                                     </flux:button>
                                     <flux:tooltip.content>
-                                        View image {{ $imageName }}
+                                        View image {{ $image->name }}
                                     </flux:tooltip.content>
                                 </flux:tooltip>
                             @endforeach

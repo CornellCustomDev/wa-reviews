@@ -22,6 +22,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        if ($defaultDisk = config('filesystems.app_disks.default')) {
+            config(['filesystems.default' => $defaultDisk]);
+        }
+
         $this->app->singleton(
             abstract: OpenAIChatService::class,
             concrete: match(config('cornell_ai.ai_service')) {
