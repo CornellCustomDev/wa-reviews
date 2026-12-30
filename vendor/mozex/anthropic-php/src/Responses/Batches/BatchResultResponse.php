@@ -6,11 +6,15 @@ namespace Anthropic\Responses\Batches;
 
 use Anthropic\Contracts\ResponseHasMetaInformationContract;
 use Anthropic\Contracts\ResponseStreamContract;
+use Anthropic\Exceptions\TransporterException;
 use Anthropic\Responses\Concerns\ReadsStreams;
 use Anthropic\Responses\Meta\MetaInformation;
+use Anthropic\Schema\EmptyObjects;
 use Anthropic\Testing\Responses\Concerns\Batches\FakeableForBatchResultResponse;
 use Generator;
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
 
 /**
  * @implements ResponseStreamContract<BatchIndividualResponse>
@@ -35,6 +39,7 @@ class BatchResultResponse implements ResponseHasMetaInformationContract, Respons
     public function getIterator(): Generator
     {
         foreach ($this->readLines($this->response->getBody()) as $line) {
+            $this->throwIfCutOff();
             $line = trim($line);
 
             if ($line === '') {
@@ -44,7 +49,24 @@ class BatchResultResponse implements ResponseHasMetaInformationContract, Respons
             /** @var array{custom_id: string, result: array{type: string, message?: array<string, mixed>, error?: array{type: string, request_id?: string|null, error: array{type: string, message: string}}|array{type: string, message: string, request_id?: string|null}}} $data */
             $data = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
 
+            // a reply that goes back in another request keeps its tool inputs as Claude wrote them
+            if (is_array($data['result']['message']['content'] ?? null)) {
+                $data['result']['message']['content'] = EmptyObjects::inputs($data['result']['message']['content'], $line, 'result', 'message', 'content');
+            }
+
             yield BatchIndividualResponse::from($data);
+        }
+
+        $this->throwIfCutOff();
+    }
+
+    /**
+     * @throws TransporterException since a result that's missing would go unnoticed
+     */
+    private function throwIfCutOff(): void
+    {
+        if ($this->cutOff) {
+            throw new TransporterException(new class('The batch\'s results were cut off before their end.') extends RuntimeException implements ClientExceptionInterface {});
         }
     }
 

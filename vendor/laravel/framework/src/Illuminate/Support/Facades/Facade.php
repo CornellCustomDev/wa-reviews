@@ -12,9 +12,14 @@ use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use Illuminate\Support\Testing\Fakes\Fake;
 use Illuminate\Support\Uri;
+use JMac\Testing\Double;
+use JMac\Testing\DoubleInterface;
 use Mockery;
 use Mockery\LegacyMockInterface;
 use RuntimeException;
+
+use function func_get_args;
+use function is_null;
 
 abstract class Facade
 {
@@ -33,6 +38,20 @@ abstract class Facade
     protected static $resolvedInstance;
 
     /**
+     * The doubles created for the facades.
+     *
+     * @var array<string, \JMac\Testing\DoubleInterface>
+     */
+    protected static $doubles = [];
+
+    /**
+     * Indicates if Double should be used instead of Mockery to mock facades and container bindings.
+     *
+     * @var bool
+     */
+    protected static $usesDouble = false;
+
+    /**
      * Indicates if the resolved instance should be cached.
      *
      * @var bool
@@ -42,7 +61,6 @@ abstract class Facade
     /**
      * Run a Closure when the facade has been resolved.
      *
-     * @param  \Closure  $callback
      * @return void
      */
     public static function resolved(Closure $callback)
@@ -53,9 +71,39 @@ abstract class Facade
             $callback(static::getFacadeRoot(), static::$app);
         }
 
-        static::$app->afterResolving($accessor, function ($service, $app) use ($callback) {
+        static::$app->afterResolving($accessor, function ($service, $app) use ($callback): void {
             $callback($service, $app);
         });
+    }
+
+    /**
+     * Use Mockery instead of Double to mock facades and container bindings.
+     *
+     * @return void
+     */
+    public static function useMockery()
+    {
+        static::$usesDouble = false;
+    }
+
+    /**
+     * Use Double instead of Mockery to mock facades and container bindings.
+     *
+     * @return void
+     */
+    public static function useDouble()
+    {
+        static::$usesDouble = true;
+    }
+
+    /**
+     * Determine if Double is used instead of Mockery to mock facades and container bindings.
+     *
+     * @return bool
+     */
+    public static function usesDouble()
+    {
+        return static::$usesDouble;
     }
 
     /**
@@ -65,10 +113,14 @@ abstract class Facade
      */
     public static function spy()
     {
+        if (static::$usesDouble) {
+            return static::getDouble() ?? static::createFreshDouble();
+        }
+
         if (! static::isMock()) {
             $class = static::getMockableClass();
 
-            return tap($class ? Mockery::spy($class) : Mockery::spy(), function ($spy) {
+            return tap($class ? Mockery::spy($class) : Mockery::spy(), function ($spy): void {
                 static::swap($spy);
             });
         }
@@ -81,6 +133,12 @@ abstract class Facade
      */
     public static function partialMock()
     {
+        if (static::$usesDouble) {
+            $double = static::getDouble() ?? static::createFreshDouble();
+
+            return $double->passthru();
+        }
+
         $name = static::getFacadeAccessor();
 
         $mock = static::isMock()
@@ -97,6 +155,12 @@ abstract class Facade
      */
     public static function shouldReceive()
     {
+        if (static::$usesDouble) {
+            $double = static::getDouble() ?? static::createFreshDouble()->strict();
+
+            return $double->allows(...func_get_args());
+        }
+
         $name = static::getFacadeAccessor();
 
         $mock = static::isMock()
@@ -113,6 +177,12 @@ abstract class Facade
      */
     public static function expects()
     {
+        if (static::$usesDouble) {
+            $double = static::getDouble() ?? static::createFreshDouble()->strict();
+
+            return $double->expects(...func_get_args());
+        }
+
         $name = static::getFacadeAccessor();
 
         $mock = static::isMock()
@@ -123,13 +193,65 @@ abstract class Facade
     }
 
     /**
+     * Initiate a mock expectation that the given method is never called on the facade.
+     *
+     * @return \Mockery\Expectation
+     */
+    public static function shouldNotReceive()
+    {
+        if (static::$usesDouble) {
+            $double = static::getDouble() ?? static::createFreshDouble()->strict();
+
+            return $double->expects(...func_get_args())->never();
+        }
+
+        return static::getFacadeRoot()->shouldNotReceive(...func_get_args());
+    }
+
+    /**
+     * Assert that the mocked facade received the given method.
+     *
+     * @param  string|null  $method
+     * @param  array|null  $args
+     * @return \Mockery\HigherOrderMessage|\Mockery\VerificationDirector
+     */
+    public static function shouldHaveReceived($method = null, $args = null)
+    {
+        if (static::$usesDouble) {
+            $assertion = static::getDouble()->received($method);
+
+            return is_null($args) ? $assertion : $assertion->with(...$args);
+        }
+
+        return static::getFacadeRoot()->shouldHaveReceived($method, $args);
+    }
+
+    /**
+     * Assert that the mocked facade did not receive the given method.
+     *
+     * @param  string|null  $method
+     * @param  array|null  $args
+     * @return \Mockery\HigherOrderMessage|null
+     */
+    public static function shouldNotHaveReceived($method = null, $args = null)
+    {
+        if (static::$usesDouble) {
+            $assertion = static::getDouble()->received($method);
+
+            return (is_null($args) ? $assertion : $assertion->with(...$args))->never();
+        }
+
+        return static::getFacadeRoot()->shouldNotHaveReceived($method, $args);
+    }
+
+    /**
      * Create a fresh mock instance for the given class.
      *
      * @return \Mockery\MockInterface
      */
     protected static function createFreshMockInstance()
     {
-        return tap(static::createMock(), function ($mock) {
+        return tap(static::createMock(), function ($mock): void {
             static::swap($mock);
 
             $mock->shouldAllowMockingProtectedMethods();
@@ -149,6 +271,28 @@ abstract class Facade
     }
 
     /**
+     * Create a fresh double of the facade root.
+     *
+     * @return \JMac\Testing\DoubleInterface
+     *
+     * @throws \RuntimeException
+     */
+    protected static function createFreshDouble()
+    {
+        $root = static::getFacadeRoot();
+
+        if (! $root) {
+            throw new RuntimeException('A facade root has not been set.');
+        }
+
+        return tap(Double::for($root, override: true), function ($double) {
+            static::swap($double->instance());
+
+            static::$doubles[static::getFacadeAccessor()] = $double;
+        });
+    }
+
+    /**
      * Determines whether a mock is set as the instance of the facade.
      *
      * @return bool
@@ -162,6 +306,26 @@ abstract class Facade
     }
 
     /**
+     * Get the double set as the instance of the facade, if any.
+     *
+     * @return \JMac\Testing\DoubleInterface|null
+     */
+    protected static function getDouble()
+    {
+        $name = static::getFacadeAccessor();
+
+        $instance = static::getFacadeRoot();
+
+        if ($instance instanceof DoubleInterface) {
+            return $instance;
+        }
+
+        if (isset(static::$doubles[$name]) && static::$doubles[$name]->instance() === $instance) {
+            return static::$doubles[$name];
+        }
+    }
+
+    /**
      * Get the mockable class for the bound instance.
      *
      * @return string|null
@@ -169,7 +333,7 @@ abstract class Facade
     protected static function getMockableClass()
     {
         if ($root = static::getFacadeRoot()) {
-            return get_class($root);
+            return $root::class;
         }
     }
 
@@ -263,6 +427,7 @@ abstract class Facade
     public static function clearResolvedInstances()
     {
         static::$resolvedInstance = [];
+        static::$doubles = [];
     }
 
     /**

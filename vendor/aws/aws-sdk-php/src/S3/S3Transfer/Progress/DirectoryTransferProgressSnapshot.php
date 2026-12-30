@@ -4,45 +4,17 @@ namespace Aws\S3\S3Transfer\Progress;
 
 use Throwable;
 
-final class DirectoryTransferProgressSnapshot
+final readonly class DirectoryTransferProgressSnapshot
 {
-    /** @var string */
-    private string $identifier;
-
-    /** @var int */
-    private int $transferredBytes;
-
-    /** @var int */
-    private int $totalBytes;
-
-    /** @var int */
-    private int $transferredFiles;
-
-    /** @var int */
-    private int $totalFiles;
-
-    /** @var array|null */
-    private ?array $response;
-
-    /** @var Throwable|string|null */
-    private Throwable|string|null $reason;
-
     public function __construct(
-        string $identifier,
-        int $transferredBytes,
-        int $totalBytes,
-        int $transferredFiles,
-        int $totalFiles,
-        ?array $response = null,
-        Throwable|string|null $reason = null,
+        private string $identifier,
+        private int $transferredBytes,
+        private int $totalBytes,
+        private int $transferredFiles,
+        private int $totalFiles,
+        private ?array $response = null,
+        private Throwable|string|null $reason = null,
     ) {
-        $this->identifier = $identifier;
-        $this->transferredBytes = $transferredBytes;
-        $this->totalBytes = $totalBytes;
-        $this->transferredFiles = $transferredFiles;
-        $this->totalFiles = $totalFiles;
-        $this->response = $response;
-        $this->reason = $reason;
     }
 
     public function getIdentifier(): string

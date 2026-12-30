@@ -74,12 +74,12 @@ final class Path
             return self::$buffer[$path];
         }
 
-        // Replace "~" with user's home directory.
-        if ('~' === $path[0]) {
+        $path = self::normalize($path);
+
+        // Replace "~" with user's home directory, but not in names that only start with it, like "~$report.docx".
+        if ('~' === $path || str_starts_with($path, '~/')) {
             $path = self::getHomeDirectory().substr($path, 1);
         }
-
-        $path = self::normalize($path);
 
         [$root, $pathWithoutRoot] = self::split($path);
 
@@ -266,8 +266,12 @@ final class Path
 
         if (null !== $extension) {
             $filename = basename($path);
-            if (str_starts_with($extension, '.') || str_ends_with($filename, '.'.$extension)) {
-                $filename = basename($filename, $extension);
+            if (!str_starts_with($extension, '.')) {
+                $extension = '.'.$extension;
+            }
+
+            if (str_ends_with($filename, $extension)) {
+                $filename = substr($filename, 0, -\strlen($extension));
             }
 
             return rtrim($filename, '.');
@@ -561,7 +565,7 @@ final class Path
         }
 
         // Fail if the roots of the two paths are different
-        if ($baseRoot && $root !== $baseRoot) {
+        if ($baseRoot && 0 !== strcasecmp($root, $baseRoot)) {
             throw new InvalidArgumentException(\sprintf('The path "%s" cannot be made relative to "%s", because they have different roots ("%s" and "%s").', $path, $basePath, $root, $baseRoot));
         }
 
@@ -640,7 +644,7 @@ final class Path
     {
         [$bpRoot, $basePath] = self::split(self::canonicalize(reset($paths)));
 
-        for (next($paths); null !== key($paths) && '' !== $basePath; next($paths)) {
+        for (next($paths); null !== key($paths); next($paths)) {
             [$root, $path] = self::split(self::canonicalize(current($paths)));
 
             // If we deal with different roots (e.g. C:/ vs. D:/), it's time
@@ -650,7 +654,7 @@ final class Path
             }
 
             // Make the base path shorter until it fits into path
-            while (true) {
+            while ('' !== $basePath) {
                 if ('.' === $basePath) {
                     // No more base paths
                     $basePath = '';

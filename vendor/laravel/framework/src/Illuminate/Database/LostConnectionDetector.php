@@ -6,6 +6,8 @@ use Illuminate\Contracts\Database\LostConnectionDetector as LostConnectionDetect
 use Illuminate\Support\Str;
 use Throwable;
 
+use function call_user_func;
+
 class LostConnectionDetector implements LostConnectionDetectorContract
 {
     /**
@@ -17,9 +19,6 @@ class LostConnectionDetector implements LostConnectionDetectorContract
 
     /**
      * Determine if the given exception was caused by a lost connection.
-     *
-     * @param  \Throwable  $e
-     * @return bool
      */
     public function causedByLostConnection(Throwable $e): bool
     {
@@ -97,6 +96,7 @@ class LostConnectionDetector implements LostConnectionDetectorContract
             'Broken pipe',
             'SQLSTATE[25006]: Read only sql transaction: 7',
             'failed: Connection refused',
+            'Cannot execute queries while other unbuffered queries are active',
 
             // PlanetScale MySQL / Vitess related things...
             'vtgate connection error: no healthy endpoints',

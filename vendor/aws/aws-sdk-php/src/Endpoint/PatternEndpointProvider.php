@@ -6,29 +6,26 @@ namespace Aws\Endpoint;
  */
 class PatternEndpointProvider
 {
-    /** @var array */
-    private $patterns;
-
     /**
      * @param array $patterns Hash of endpoint patterns mapping to endpoint
      *                        configurations.
      */
-    public function __construct(array $patterns)
-    {
-        $this->patterns = $patterns;
+    public function __construct(
+        private array $patterns,
+    ) {
     }
 
     public function __invoke(array $args = [])
     {
-        $service = isset($args['service']) ? $args['service'] : '';
-        $region = isset($args['region']) ? $args['region'] : '';
+        $service = $args['service'] ?? '';
+        $region = $args['region'] ?? '';
         $keys = ["{$region}/{$service}", "{$region}/*", "*/{$service}", "*/*"];
 
         foreach ($keys as $key) {
             if (isset($this->patterns[$key])) {
                 return $this->expand(
                     $this->patterns[$key],
-                    isset($args['scheme']) ? $args['scheme'] : 'https',
+                    $args['scheme'] ?? 'https',
                     $service,
                     $region
                 );

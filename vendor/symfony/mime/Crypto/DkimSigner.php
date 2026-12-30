@@ -37,11 +37,11 @@ final class DkimSigner
      * @param string $passphrase A passphrase of the private key (if any)
      */
     public function __construct(
-        string $pk,
+        #[\SensitiveParameter] string $pk,
         private string $domainName,
         private string $selector,
         private array $defaultOptions = [],
-        string $passphrase = '',
+        #[\SensitiveParameter] string $passphrase = '',
     ) {
         if (!\extension_loaded('openssl')) {
             throw new \LogicException('PHP extension "openssl" is required to use DKIM.');
@@ -73,20 +73,30 @@ final class DkimSigner
         $signedHeaderNames = [];
         $headerCanonData = '';
         $headers = $message->getPreparedHeaders();
-        foreach ($headers->getNames() as $name) {
-            foreach ($headers->all($name) as $header) {
-                if (isset($headersToIgnore[strtolower($header->getName())])) {
-                    continue;
-                }
+        $body = $message->getBody();
+        foreach ([$headers, $body->getPreparedHeaders()] as $headersToSign) {
+            foreach ($headersToSign->getNames() as $name) {
+                foreach ($headersToSign->all($name) as $header) {
+                    if (isset($headersToIgnore[strtolower($header->getName())])) {
+                        continue;
+                    }
 
-                if ('' !== $header->getBodyAsString()) {
-                    $headerCanonData .= $this->canonicalizeHeader($header->toString(), $options['header_canon']);
-                    $signedHeaderNames[] = $header->getName();
+                    if ('' !== $header->getBodyAsString()) {
+                        $headerCanonData .= $this->canonicalizeHeader($header->toString(), $options['header_canon']);
+                        $signedHeaderNames[] = $header->getName();
+                    }
                 }
             }
         }
 
-        [$bodyHash, $bodyLength] = $this->hashBody($message->getBody(), $options['body_canon'], $options['body_max_length']);
+        // one more time than they occur, so that adding one breaks the signature (RFC 6376, section 8.15)
+        foreach (['Content-Type', 'Content-Transfer-Encoding', 'From', 'Subject', 'To', 'Cc', 'Reply-To'] as $name) {
+            if (!isset($headersToIgnore[strtolower($name)])) {
+                $signedHeaderNames[] = $name;
+            }
+        }
+
+        [$bodyHash, $bodyLength] = $this->hashBody($body, $options['body_canon'], $options['body_max_length']);
 
         $params = [
             'v' => '1',
@@ -124,7 +134,7 @@ final class DkimSigner
         $header->setValue($value.' b='.trim(chunk_split(base64_encode($signature), 73, ' ')));
         $headers->add($header);
 
-        return new Message($headers, $message->getBody());
+        return new Message($headers, $body);
     }
 
     private function canonicalizeHeader(string $header, string $headerCanon): string
@@ -136,7 +146,7 @@ final class DkimSigner
         $exploded = explode(':', $header, 2);
         $name = strtolower(trim($exploded[0]));
         $value = str_replace("\r\n", '', $exploded[1]);
-        $value = trim(preg_replace("/[ \t][ \t]+/", ' ', $value));
+        $value = trim(preg_replace("/[ \t]+/", ' ', $value));
 
         return $name.':'.$value."\r\n";
     }
@@ -194,22 +204,19 @@ final class DkimSigner
                 $length += \strlen($canon);
                 hash_update($hash, $canon);
 
-                break;
+                // nothing after the length limit is part of the hash
+                return [hash_final($hash, true), $length];
             }
 
             $length += \strlen($canon);
             hash_update($hash, $canon);
         }
 
-        // Add trailing Line return if last line is non empty
-        if ('' !== $currentLine) {
-            hash_update($hash, "\r\n");
-            $length += \strlen("\r\n");
-        }
-
-        if (!$relaxed && 0 === $length) {
-            hash_update($hash, "\r\n");
-            $length = 2;
+        // Add trailing Line return if last line is non empty, and for an empty body with the simple canonicalization
+        if ('' !== $currentLine || (!$relaxed && 0 === $length)) {
+            $lineReturn = substr("\r\n", 0, $maxLength - $length);
+            hash_update($hash, $lineReturn);
+            $length += \strlen($lineReturn);
         }
 
         return [hash_final($hash, true), $length];

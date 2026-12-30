@@ -17,6 +17,8 @@ use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\Part\TextPart;
 use Symfony\Component\Mime\RawMessage;
 
 /**
@@ -30,6 +32,14 @@ class RoundRobinTransport implements TransportInterface
      * @var \SplObjectStorage<TransportInterface, float>
      */
     private \SplObjectStorage $deadTransports;
+
+    /**
+     * The transports that were already tried for the message being sent.
+     *
+     * @var \SplObjectStorage<TransportInterface, true>
+     */
+    private \SplObjectStorage $triedTransports;
+
     private int $cursor = -1;
 
     /**
@@ -44,14 +54,37 @@ class RoundRobinTransport implements TransportInterface
             throw new TransportException(\sprintf('"%s" must have at least one transport configured.', static::class));
         }
 
+        $this->transports = array_values($transports);
         $this->deadTransports = new \SplObjectStorage();
+        $this->triedTransports = new \SplObjectStorage();
     }
 
     public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
     {
-        $exception = null;
+        if (RawMessage::class === $message::class && 1 < \count($this->transports)) {
+            // Generators and non-seekable streams can only be read once.
+            $message = new RawMessage($message->toString());
+        } elseif ($message instanceof Email && 1 < \count($this->transports)) {
+            $message = clone $message;
+            if (\is_resource($text = $message->getTextBody()) && !stream_get_meta_data($text)['seekable']) {
+                $message->text((new TextPart($text))->getBody(), $message->getTextCharset());
+            }
+            if (\is_resource($html = $message->getHtmlBody()) && !stream_get_meta_data($html)['seekable']) {
+                $message->html((new TextPart($html))->getBody(), $message->getHtmlCharset());
+            }
+        }
 
-        while ($transport = $this->getNextTransport()) {
+        $exception = null;
+        $triedTransports = $this->triedTransports = new \SplObjectStorage();
+
+        if (!$transport = $this->getNextTransport()) {
+            $this->deadTransports = new \SplObjectStorage();
+            $transport = $this->getNextTransport();
+        }
+
+        for (; $transport; $transport = $this->getNextTransport()) {
+            $this->triedTransports[$transport] = true;
+
             try {
                 return $transport->send(clone $message, $envelope);
             } catch (TransportExceptionInterface $e) {
@@ -59,6 +92,8 @@ class RoundRobinTransport implements TransportInterface
                 $exception->appendDebug(\sprintf("Transport \"%s\": %s\n", $transport, $e->getDebug()));
                 $this->logger->error(\sprintf('Transport "%s" failed.', $transport), ['exception' => $e]);
                 $this->deadTransports[$transport] = microtime(true);
+                // A nested send can replace the set of transports tried for this message.
+                $this->triedTransports = $triedTransports;
             }
         }
 
@@ -67,7 +102,7 @@ class RoundRobinTransport implements TransportInterface
 
     public function __toString(): string
     {
-        return $this->getNameSymbol().'('.implode(' ', array_map('strval', $this->transports)).')';
+        return $this->getNameSymbol().'('.implode(' ', \array_map('strval', $this->transports)).')';
     }
 
     /**
@@ -87,7 +122,7 @@ class RoundRobinTransport implements TransportInterface
                 break;
             }
 
-            if ((microtime(true) - $this->deadTransports[$transport]) > $this->retryPeriod) {
+            if (!$this->triedTransports->offsetExists($transport) && (microtime(true) - $this->deadTransports[$transport]) > $this->retryPeriod) {
                 unset($this->deadTransports[$transport]);
 
                 break;
@@ -105,7 +140,7 @@ class RoundRobinTransport implements TransportInterface
 
     protected function isTransportDead(TransportInterface $transport): bool
     {
-        return $this->deadTransports->offsetExists($transport);
+        return $this->deadTransports->offsetExists($transport) || $this->triedTransports->offsetExists($transport);
     }
 
     protected function getInitialCursor(): int

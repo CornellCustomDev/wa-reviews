@@ -5,14 +5,24 @@ namespace Illuminate\Notifications\Events;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
+use function is_string;
+
 class BroadcastNotificationCreated implements ShouldBroadcast
 {
     use Queueable, SerializesModels;
+
+    /**
+     * Indicates if the job should be encrypted.
+     *
+     * @var bool
+     */
+    public $shouldBeEncrypted = false;
 
     /**
      * Create a new event instance.
@@ -26,6 +36,7 @@ class BroadcastNotificationCreated implements ShouldBroadcast
         public $notification,
         public $data = [],
     ) {
+        $this->shouldBeEncrypted = $notification instanceof ShouldBeEncrypted;
     }
 
     /**
@@ -51,7 +62,7 @@ class BroadcastNotificationCreated implements ShouldBroadcast
         }
 
         return (new Collection($channels))
-            ->map(fn ($channel) => new PrivateChannel($channel))
+            ->map(fn ($channel): PrivateChannel => new PrivateChannel($channel))
             ->all();
     }
 
@@ -66,7 +77,7 @@ class BroadcastNotificationCreated implements ShouldBroadcast
             return $this->notifiable->receivesBroadcastNotificationsOn($this->notification);
         }
 
-        $class = str_replace('\\', '.', get_class($this->notifiable));
+        $class = str_replace('\\', '.', $this->notifiable::class);
 
         return $class.'.'.$this->notifiable->getKey();
     }
@@ -97,7 +108,7 @@ class BroadcastNotificationCreated implements ShouldBroadcast
     {
         return method_exists($this->notification, 'broadcastType')
             ? $this->notification->broadcastType()
-            : get_class($this->notification);
+            : $this->notification::class;
     }
 
     /**
@@ -109,6 +120,6 @@ class BroadcastNotificationCreated implements ShouldBroadcast
     {
         return method_exists($this->notification, 'broadcastAs')
             ? $this->notification->broadcastAs()
-            : __CLASS__;
+            : self::class;
     }
 }

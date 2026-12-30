@@ -9,6 +9,7 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
 use Illuminate\Console\Events\ScheduledTaskStarting;
+use Illuminate\Console\View\TaskResult;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -17,6 +18,8 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Sleep;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Throwable;
+
+use function sprintf;
 
 #[AsCommand(name: 'schedule:run')]
 class ScheduleRunCommand extends Command
@@ -97,10 +100,6 @@ class ScheduleRunCommand extends Command
     /**
      * Execute the console command.
      *
-     * @param  \Illuminate\Console\Scheduling\Schedule  $schedule
-     * @param  \Illuminate\Contracts\Events\Dispatcher  $dispatcher
-     * @param  \Illuminate\Contracts\Cache\Repository  $cache
-     * @param  \Illuminate\Contracts\Debug\ExceptionHandler  $handler
      * @return void
      */
     public function handle(Schedule $schedule, Dispatcher $dispatcher, Cache $cache, ExceptionHandler $handler)
@@ -194,7 +193,7 @@ class ScheduleRunCommand extends Command
             $event->runInBackground ? ' in background' : '',
         );
 
-        $this->components->task($description, function () use ($event) {
+        $this->components->task($description, function () use ($event): int {
             $this->dispatcher->dispatch(new ScheduledTaskStarting($event));
 
             $start = microtime(true);
@@ -220,9 +219,11 @@ class ScheduleRunCommand extends Command
                 ));
 
                 $this->handler->report($e);
+
+                return TaskResult::Failure->value;
             }
 
-            return $event->exitCode == 0;
+            return TaskResult::Success->value;
         });
 
         if (! $event instanceof CallbackEvent) {

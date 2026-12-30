@@ -39,9 +39,6 @@ class S3EncryptionClient extends AbstractCryptoClient
 
     const CRYPTO_VERSION = '1n';
 
-    private $client;
-    private $instructionFileSuffix;
-
     /**
      * @param S3Client $client The S3Client to be used for true uploading and
      *                         retrieving objects from S3 when using the
@@ -51,8 +48,8 @@ class S3EncryptionClient extends AbstractCryptoClient
      *                                           files for metadata storage.
      */
     public function __construct(
-        S3Client $client,
-        $instructionFileSuffix = null
+        private S3Client $client,
+        private $instructionFileSuffix = null
     ) {
         trigger_error(
             'S3EncryptionClient is deprecated and will be removed in a future ' .
@@ -62,8 +59,6 @@ class S3EncryptionClient extends AbstractCryptoClient
             'security.html for upgrade guidance.',
             E_USER_DEPRECATED
         );
-        $this->client = $client;
-        $this->instructionFileSuffix = $instructionFileSuffix;
         MetricsBuilder::appendMetricsCaptureMiddleware(
             $this->client->getHandlerList(),
             MetricsBuilder::S3_CRYPTO_V1N
@@ -140,7 +135,7 @@ class S3EncryptionClient extends AbstractCryptoClient
             $provider,
             $envelope
         ))->then(
-            function ($encryptedBodyStream) use ($args) {
+            function ($encryptedBodyStream) use ($args): array {
                 $hash = new PhpHash('sha256');
                 $hashingEncryptedBodyStream = new HashingStream(
                     $encryptedBodyStream,
@@ -152,9 +147,7 @@ class S3EncryptionClient extends AbstractCryptoClient
         )->then(
             function ($putObjectContents) use ($strategy, $envelope) {
                 list($bodyStream, $args) = $putObjectContents;
-                if ($strategy === null) {
-                    $strategy = self::getDefaultStrategy();
-                }
+                $strategy ??= self::getDefaultStrategy();
 
                 $updatedArgs = $strategy->save($envelope, $args);
                 $updatedArgs['Body'] = $bodyStream;
@@ -170,7 +163,7 @@ class S3EncryptionClient extends AbstractCryptoClient
 
     private static function getContentShaDecorator(&$args)
     {
-        return function ($hash) use (&$args) {
+        return function ($hash) use (&$args): void {
             $args['ContentSHA256'] = bin2hex($hash);
         };
     }
@@ -281,12 +274,10 @@ class S3EncryptionClient extends AbstractCryptoClient
                     $strategy,
                     $args
                 ) {
-                    if ($strategy === null) {
-                        $strategy = $this->determineGetObjectStrategy(
-                            $result,
-                            $instructionFileSuffix
-                        );
-                    }
+                    $strategy ??= $this->determineGetObjectStrategy(
+                        $result,
+                        $instructionFileSuffix
+                    );
 
                     $envelope = $strategy->load($args + [
                         'Metadata' => $result['Metadata']
@@ -298,9 +289,7 @@ class S3EncryptionClient extends AbstractCryptoClient
                         $result['Body'],
                         $provider,
                         $envelope,
-                        isset($args['@CipherOptions'])
-                            ? $args['@CipherOptions']
-                            : []
+                        $args['@CipherOptions'] ?? []
                     );
                     return $result;
                 }

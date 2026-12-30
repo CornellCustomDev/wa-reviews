@@ -24,41 +24,27 @@ abstract class AbstractMultipartUploader implements PromisorInterface
     public const PART_MAX_SIZE = 5 * 1024 * 1024 * 1024; // 5 GiB
     public const PART_MAX_NUM = 10000;
 
-    /** @var S3ClientInterface */
     protected readonly S3ClientInterface $s3Client;
 
-    /** @var array */
     protected readonly array $requestArgs;
 
-    /** @var array */
     protected readonly array $config;
 
-    /** @var string|null */
     protected string|null $uploadId;
 
-    /** @var array */
     protected array $partsCompleted;
 
-    /** @var array */
     protected array $onCompletionCallbacks = [];
 
-    /** @var TransferListenerNotifier|null */
     protected ?TransferListenerNotifier $listenerNotifier;
 
     /** Tracking Members */
-    /** @var TransferProgressSnapshot|null */
     protected ?TransferProgressSnapshot $currentSnapshot;
 
     /**
-     * @param S3ClientInterface $s3Client
-     * @param array $requestArgs
      * @param array $config
      * - target_part_size_bytes: (int, optional)
      * - concurrency: (int, optional)
-     * @param string|null $uploadId
-     * @param array $partsCompleted
-     * @param TransferProgressSnapshot|null $currentSnapshot
-     * @param TransferListenerNotifier|null $listenerNotifier
      */
     public function __construct(
         S3ClientInterface $s3Client,
@@ -79,65 +65,29 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         $this->listenerNotifier = $listenerNotifier;
     }
 
-    /**
-     * @return PromiseInterface
-     */
     abstract protected function createMultipartOperation(): PromiseInterface;
 
-    /**
-     * @return PromiseInterface
-     */
     abstract protected function completeMultipartOperation(): PromiseInterface;
 
-    /**
-     * @return PromiseInterface
-     */
     abstract protected function processMultipartOperation(): PromiseInterface;
 
-    /**
-     * @param int $partSize
-     * @param array $requestArgs
-     * @param array $partData
-     *
-     * @return void
-     */
     abstract protected function partCompleted(
         int $partSize,
         array $requestArgs,
         array $partData
     ): void;
 
-    /**
-     * @return PromiseInterface
-     */
     abstract protected function abortMultipartOperation(): PromiseInterface;
 
-    /**
-     * @return int
-     */
     abstract protected function getTotalSize(): int;
 
-    /**
-     * @param ResultInterface $result
-     *
-     * @return mixed
-     */
     abstract protected function createResponse(ResultInterface $result): mixed;
 
-    /**
-     * @param array $config
-     *
-     * @return void
-     */
     protected function validateConfig(array &$config): void
     {
-        if (!isset($config['target_part_size_bytes'])) {
-            $config['target_part_size_bytes'] = S3TransferManagerConfig::DEFAULT_TARGET_PART_SIZE_BYTES;
-        }
+        $config['target_part_size_bytes'] ??= S3TransferManagerConfig::DEFAULT_TARGET_PART_SIZE_BYTES;
 
-        if (!isset($config['concurrency'])) {
-            $config['concurrency'] = S3TransferManagerConfig::DEFAULT_CONCURRENCY;
-        }
+        $config['concurrency'] ??= S3TransferManagerConfig::DEFAULT_CONCURRENCY;
 
         $partSize = $config['target_part_size_bytes'];
         if ($partSize < self::PART_MIN_SIZE || $partSize > self::PART_MAX_SIZE) {
@@ -149,17 +99,11 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         }
     }
 
-    /**
-     * @return string|null
-     */
     public function getUploadId(): ?string
     {
         return $this->uploadId;
     }
 
-    /**
-     * @return array
-     */
     public function getPartsCompleted(): array
     {
         return $this->partsCompleted;
@@ -167,16 +111,12 @@ abstract class AbstractMultipartUploader implements PromisorInterface
 
     /**
      * Get the current progress snapshot.
-     * @return TransferProgressSnapshot|null
      */
     public function getCurrentSnapshot(): ?TransferProgressSnapshot
     {
         return $this->currentSnapshot;
     }
 
-    /**
-     * @return PromiseInterface
-     */
     public function promise(): PromiseInterface
     {
         return Coroutine::of(function () {
@@ -189,30 +129,21 @@ abstract class AbstractMultipartUploader implements PromisorInterface
             }
         })->then(function (ResultInterface $result) {
             return $this->createResponse($result);
-        })->otherwise(function (Throwable $e) {
+        })->otherwise(function (Throwable $e): void {
             $this->operationFailed($e);
 
             throw $e;
         });
     }
 
-    /**
-     * @return void
-     */
     protected function sortParts(): void
     {
-        usort($this->partsCompleted, function ($partOne, $partTwo) {
+        usort($this->partsCompleted, function ($partOne, $partTwo): int {
             return $partOne['PartNumber']
                 <=> $partTwo['PartNumber'];
         });
     }
 
-    /**
-     * @param ResultInterface $result
-     * @param CommandInterface $command
-     *
-     * @return array
-     */
     protected function collectPart(
         ResultInterface $result,
         CommandInterface $command
@@ -240,12 +171,6 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         return $partData;
     }
 
-    /**
-     * @param \Iterator $commands
-     * @param callable $fulfilledCallback
-     * @param callable $rejectedCallback
-     * @return PromiseInterface
-     */
     protected function createCommandPool(
         \Iterator $commands,
         callable $fulfilledCallback,
@@ -263,19 +188,13 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         ))->promise();
     }
 
-    /**
-     * @param array $requestArgs
-     * @return void
-     */
     protected function operationInitiated(array $requestArgs): void
     {
-        if ($this->currentSnapshot === null) {
-            $this->currentSnapshot = new TransferProgressSnapshot(
-                $requestArgs['Key'],
-                0,
-                $this->getTotalSize()
-            );
-        }
+        $this->currentSnapshot ??= new TransferProgressSnapshot(
+            $requestArgs['Key'],
+            0,
+            $this->getTotalSize()
+        );
 
         $this->listenerNotifier?->transferInitiated([
             AbstractTransferListener::REQUEST_ARGS_KEY => $requestArgs,
@@ -283,10 +202,6 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         ]);
     }
 
-    /**
-     * @param ResultInterface $result
-     * @return void
-     */
     protected function operationCompleted(ResultInterface $result): void
     {
         $newSnapshot = new TransferProgressSnapshot(
@@ -306,11 +221,6 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         ]);
     }
 
-    /**
-     * @param Throwable $reason
-     * @return void
-     *
-     */
     protected function operationFailed(Throwable $reason): void
     {
         // Event already propagated
@@ -318,13 +228,11 @@ abstract class AbstractMultipartUploader implements PromisorInterface
             return;
         }
 
-        if ($this->currentSnapshot === null) {
-            $this->currentSnapshot = new TransferProgressSnapshot(
-                'Unknown',
-                0,
-                0,
-            );
-        }
+        $this->currentSnapshot ??= new TransferProgressSnapshot(
+            'Unknown',
+            0,
+            0,
+        );
 
         $this->currentSnapshot = new TransferProgressSnapshot(
             $this->currentSnapshot->getIdentifier(),
@@ -349,9 +257,6 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         ]);
     }
 
-    /**
-     * @return void
-     */
     protected function callOnCompletionCallbacks(): void
     {
         foreach ($this->onCompletionCallbacks as $fn) {
@@ -363,18 +268,11 @@ abstract class AbstractMultipartUploader implements PromisorInterface
         $this->onCompletionCallbacks = [];
     }
 
-    /**
-     * @param Throwable $reason
-     * @return void
-     */
     protected function partFailed(Throwable $reason): void
     {
         $this->operationFailed($reason);
     }
 
-    /**
-     * @return int
-     */
     protected function calculatePartSize(): int
     {
         return max(

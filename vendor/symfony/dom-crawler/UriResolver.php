@@ -33,7 +33,12 @@ class UriResolver
         $uri = trim($uri);
 
         // absolute URL?
-        if (null !== parse_url(\strlen($uri) !== strcspn($uri, '?#') ? $uri : $uri.'#', \PHP_URL_SCHEME)) {
+        if (preg_match('/^[a-z][a-z0-9+\-.]*:/i', $uri)) {
+            return $uri;
+        }
+
+        // keep network-path references that parse_url() rejects, like "//", as is
+        if (str_starts_with($uri, '//') && false === parse_url(\strlen($uri) !== strcspn($uri, '?#') ? $uri : $uri.'#')) {
             return $uri;
         }
 
@@ -59,10 +64,10 @@ class UriResolver
 
         // absolute URL with relative schema
         if (str_starts_with($uri, '//')) {
-            return preg_replace('#^([^/]*)//.*$#', '$1', $baseUriCleaned).$uri;
+            return preg_replace('#^([^/]*)//.*$#s', '$1', $baseUriCleaned).$uri;
         }
 
-        $baseUriCleaned = preg_replace('#^(.*?//[^/]*)(?:\/.*)?$#', '$1', $baseUriCleaned);
+        $baseUriCleaned = preg_replace('#^(.*?//[^/]*)(?:\/.*)?$#s', '$1', $baseUriCleaned);
 
         $pos = strcspn($uri, '?#');
         $queryAndFragment = substr($uri, $pos);
@@ -73,7 +78,8 @@ class UriResolver
             $path = self::canonicalizePath($uri);
         } else {
             // relative path
-            $path = parse_url(substr($baseUri, \strlen($baseUriCleaned)), \PHP_URL_PATH) ?? '';
+            $path = substr($baseUri, \strlen($baseUriCleaned));
+            $path = substr($path, 0, strcspn($path, '?#'));
             $path = self::canonicalizePath((str_contains($path, '/') ? substr($path, 0, strrpos($path, '/')) : '').'/'.$uri);
         }
 

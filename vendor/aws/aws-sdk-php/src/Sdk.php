@@ -138,6 +138,10 @@ namespace Aws;
  * @method \Aws\MultiRegionClient createMultiRegionBraket(array $args = [])
  * @method \Aws\Budgets\BudgetsClient createBudgets(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionBudgets(array $args = [])
+ * @method \Aws\CODA\CODAClient createCODA(array $args = [])
+ * @method \Aws\MultiRegionClient createMultiRegionCODA(array $args = [])
+ * @method \Aws\CODAAccess\CODAAccessClient createCODAAccess(array $args = [])
+ * @method \Aws\MultiRegionClient createMultiRegionCODAAccess(array $args = [])
  * @method \Aws\Chatbot\ChatbotClient createChatbot(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionChatbot(array $args = [])
  * @method \Aws\Chime\ChimeClient createChime(array $args = [])
@@ -476,6 +480,8 @@ namespace Aws;
  * @method \Aws\MultiRegionClient createMultiRegionKinesisVideoSignalingChannels(array $args = [])
  * @method \Aws\KinesisVideoWebRTCStorage\KinesisVideoWebRTCStorageClient createKinesisVideoWebRTCStorage(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionKinesisVideoWebRTCStorage(array $args = [])
+ * @method \Aws\KiroAdmin\KiroAdminClient createKiroAdmin(array $args = [])
+ * @method \Aws\MultiRegionClient createMultiRegionKiroAdmin(array $args = [])
  * @method \Aws\Kms\KmsClient createKms(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionKms(array $args = [])
  * @method \Aws\LakeFormation\LakeFormationClient createLakeFormation(array $args = [])
@@ -508,8 +514,6 @@ namespace Aws;
  * @method \Aws\MultiRegionClient createMultiRegionLightsail(array $args = [])
  * @method \Aws\LocationService\LocationServiceClient createLocationService(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionLocationService(array $args = [])
- * @method \Aws\LookoutEquipment\LookoutEquipmentClient createLookoutEquipment(array $args = [])
- * @method \Aws\MultiRegionClient createMultiRegionLookoutEquipment(array $args = [])
  * @method \Aws\MPA\MPAClient createMPA(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionMPA(array $args = [])
  * @method \Aws\MQ\MQClient createMQ(array $args = [])
@@ -630,6 +634,8 @@ namespace Aws;
  * @method \Aws\MultiRegionClient createMultiRegionPI(array $args = [])
  * @method \Aws\PartnerCentralAccount\PartnerCentralAccountClient createPartnerCentralAccount(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionPartnerCentralAccount(array $args = [])
+ * @method \Aws\PartnerCentralAnalytics\PartnerCentralAnalyticsClient createPartnerCentralAnalytics(array $args = [])
+ * @method \Aws\MultiRegionClient createMultiRegionPartnerCentralAnalytics(array $args = [])
  * @method \Aws\PartnerCentralBenefits\PartnerCentralBenefitsClient createPartnerCentralBenefits(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionPartnerCentralBenefits(array $args = [])
  * @method \Aws\PartnerCentralChannel\PartnerCentralChannelClient createPartnerCentralChannel(array $args = [])
@@ -674,8 +680,6 @@ namespace Aws;
  * @method \Aws\MultiRegionClient createMultiRegionPricingPlanManager(array $args = [])
  * @method \Aws\PrometheusService\PrometheusServiceClient createPrometheusService(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionPrometheusService(array $args = [])
- * @method \Aws\Proton\ProtonClient createProton(array $args = [])
- * @method \Aws\MultiRegionClient createMultiRegionProton(array $args = [])
  * @method \Aws\QApps\QAppsClient createQApps(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionQApps(array $args = [])
  * @method \Aws\QBusiness\QBusinessClient createQBusiness(array $args = [])
@@ -830,6 +834,8 @@ namespace Aws;
  * @method \Aws\MultiRegionClient createMultiRegionSsm(array $args = [])
  * @method \Aws\SsmSap\SsmSapClient createSsmSap(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionSsmSap(array $args = [])
+ * @method \Aws\Startups\StartupsClient createStartups(array $args = [])
+ * @method \Aws\MultiRegionClient createMultiRegionStartups(array $args = [])
  * @method \Aws\StorageGateway\StorageGatewayClient createStorageGateway(array $args = [])
  * @method \Aws\MultiRegionClient createMultiRegionStorageGateway(array $args = [])
  * @method \Aws\Sts\StsClient createSts(array $args = [])
@@ -915,7 +921,7 @@ namespace Aws;
  */
 class Sdk
 {
-    const VERSION = '3.411.1';
+    const VERSION = '3.416.1';
 
     /** @var array Arguments for creating clients */
     private $args;
@@ -923,8 +929,6 @@ class Sdk
     /**
      * Constructs a new SDK object with an associative array of default
      * client settings.
-     *
-     * @param array $args
      *
      * @throws \InvalidArgumentException
      * @see Aws\AwsClient::__construct for a list of available options.
@@ -943,7 +947,7 @@ class Sdk
 
     public function __call($name, array $args)
     {
-        $args = isset($args[0]) ? $args[0] : [];
+        $args = $args[0] ?? [];
         if (strpos($name, 'createMultiRegion') === 0) {
             return $this->createMultiRegionClient(substr($name, 17), $args);
         }
@@ -992,8 +996,6 @@ class Sdk
     /**
      * Clone existing SDK instance with ability to pass an associative array
      * of extra client settings.
-     *
-     * @param array $args
      *
      * @return self
      */

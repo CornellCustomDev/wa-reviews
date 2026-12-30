@@ -161,13 +161,13 @@ class WriteRequestBatch
             $pool = new CommandPool($this->client, $commands, [
                 'before' => $this->config['before'],
                 'concurrency' => $this->config['pool_size'],
-                'fulfilled'   => function (ResultInterface $result) {
+                'fulfilled'   => function (ResultInterface $result): void {
                     // Re-queue any unprocessed items
                     if ($result->hasKey('UnprocessedItems')) {
                         $this->retryUnprocessed($result['UnprocessedItems']);
                     }
                 },
-                'rejected' => function ($reason) {
+                'rejected' => function ($reason): void {
                     if ($reason instanceof AwsException) {
                         $code = $reason->getAwsErrorCode();
                         if ($code === 'ProvisionedThroughputExceededException') {
@@ -201,9 +201,7 @@ class WriteRequestBatch
         foreach ($batches as $batch) {
             $requests = [];
             foreach ($batch as $item) {
-                if (!isset($requests[$item['table']])) {
-                    $requests[$item['table']] = [];
-                }
+                $requests[$item['table']] ??= [];
                 $requests[$item['table']][] = $item['data'];
             }
             $commands[] = $this->client->getCommand(

@@ -2,6 +2,7 @@
 
 namespace CornellCustomDev\LaravelStarterKit\CUAuth\Http\Controllers;
 
+use CornellCustomDev\LaravelStarterKit\CUAuth\Events\CUAuthenticated;
 use CornellCustomDev\LaravelStarterKit\CUAuth\Managers\IdentityManager;
 use CornellCustomDev\LaravelStarterKit\CUAuth\Managers\SamlIdentityManager;
 use Exception;
@@ -74,9 +75,14 @@ class AuthController extends BaseController
     public function acs(Request $request)
     {
         try {
-            $this->identityManager->storeIdentity();
+            $remoteIdentity = $this->identityManager->storeIdentity();
         } catch (Exception $e) {
             return response($e->getMessage(), 403);
+        }
+
+        // Log in the local user before redirecting, so a URL guarded only by Laravel's auth middleware sees them.
+        if ($remoteIdentity && config('cu-auth.require_local_user') && ! Auth::check()) {
+            event(new CUAuthenticated);
         }
 
         // Redirect to the originally intended URL

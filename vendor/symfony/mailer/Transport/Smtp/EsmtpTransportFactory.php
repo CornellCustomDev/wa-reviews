@@ -22,7 +22,7 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  */
 final class EsmtpTransportFactory extends AbstractTransportFactory
 {
-    public function create(Dsn $dsn): TransportInterface
+    public function create(#[\SensitiveParameter] Dsn $dsn): TransportInterface
     {
         if (!\in_array($dsn->getScheme(), $this->getSupportedSchemes(), true)) {
             throw new UnsupportedSchemeException($dsn, 'smtp', $this->getSupportedSchemes());
@@ -55,11 +55,11 @@ final class EsmtpTransportFactory extends AbstractTransportFactory
 
         $stream->setStreamOptions($streamOptions);
 
-        if ($user = $dsn->getUser()) {
+        if (null !== ($user = $dsn->getUser())) {
             $transport->setUsername($user);
         }
 
-        if ($password = $dsn->getPassword()) {
+        if (null !== ($password = $dsn->getPassword())) {
             $transport->setPassword($password);
         }
 

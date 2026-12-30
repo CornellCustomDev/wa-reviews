@@ -11,15 +11,22 @@ use Illuminate\Database\Eloquent\Relations\Concerns\ComparesRelatedModels;
 use Illuminate\Database\Eloquent\Relations\Concerns\SupportsDefaultModels;
 use Illuminate\Database\Query\JoinClause;
 
+use function is_null;
+
 /**
  * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
  * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
  *
- * @extends \Illuminate\Database\Eloquent\Relations\MorphOneOrMany<TRelatedModel, TDeclaringModel, ?TRelatedModel>
+ * @template-covariant TResult of TRelatedModel|null = TRelatedModel|null
+ *
+ * @extends \Illuminate\Database\Eloquent\Relations\MorphOneOrMany<TRelatedModel, TDeclaringModel, TResult>
  */
 class MorphOne extends MorphOneOrMany implements SupportsPartialRelations
 {
-    use CanBeOneOfMany, ComparesRelatedModels, SupportsDefaultModels;
+    use CanBeOneOfMany, ComparesRelatedModels;
+
+    /** @use SupportsDefaultModels<TRelatedModel, TDeclaringModel> */
+    use SupportsDefaultModels;
 
     /** @inheritDoc */
     public function getResults()
@@ -85,7 +92,6 @@ class MorphOne extends MorphOneOrMany implements SupportsPartialRelations
     /**
      * Add join query constraints for one of many relationships.
      *
-     * @param  \Illuminate\Database\Query\JoinClause  $join
      * @return void
      */
     public function addOneOfManyJoinSubQueryConstraints(JoinClause $join)
@@ -103,7 +109,7 @@ class MorphOne extends MorphOneOrMany implements SupportsPartialRelations
      */
     public function newRelatedInstanceFor(Model $parent)
     {
-        return tap($this->related->newInstance(), function ($instance) use ($parent) {
+        return tap($this->related->newInstance(), function ($instance) use ($parent): void {
             $instance->setAttribute($this->getForeignKeyName(), $parent->{$this->localKey})
                 ->setAttribute($this->getMorphType(), $this->morphClass);
 

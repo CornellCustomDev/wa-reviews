@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Anthropic\Responses\Meta;
 
 use Anthropic\Contracts\MetaInformationContract;
+use Anthropic\Exceptions\ErrorException;
 use Anthropic\Responses\Concerns\ArrayAccessible;
 
 /**
@@ -62,7 +63,12 @@ class MetaInformation implements MetaInformationContract
             'anthropic-priority-output-tokens-reset',
         ];
 
-        $requestId = $headers['request-id'][0] ?? null;
+        // a cloud platform's own ID when the response has no `request-id` (an error from the platform's own layer)
+        $requestId = null;
+
+        foreach (ErrorException::REQUEST_ID_HEADERS as $name) {
+            $requestId ??= $headers[$name][0] ?? null;
+        }
 
         $custom = MetaInformationCustom::from($headers, $knownHeaders);
 

@@ -86,7 +86,7 @@ class GenerateKeys extends Command
             $csr = openssl_csr_new([], $key, $config);
 
             // Self-sign the CSR to create a certificate valid for 10 years
-            $days = now()->diffInDays(now()->addYears(10));
+            $days = (int) now()->diffInDays(now()->addYears(10));
             $certificate = openssl_csr_sign($csr, null, $key, $days, $config);
             openssl_x509_export($certificate, $spCert);
 

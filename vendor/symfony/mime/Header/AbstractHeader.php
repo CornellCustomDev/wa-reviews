@@ -23,6 +23,15 @@ abstract class AbstractHeader implements HeaderInterface
 {
     public const PHRASE_PATTERN = '(?:(?:(?:(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))*(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))|(?:(?:[ \t]*(?:\r\n))?[ \t])))?[a-zA-Z0-9!#\$%&\'\*\+\-\/=\?\^_`\{\}\|~]+(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))*(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))|(?:(?:[ \t]*(?:\r\n))?[ \t])))?)|(?:(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))*(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))|(?:(?:[ \t]*(?:\r\n))?[ \t])))?"((?:(?:[ \t]*(?:\r\n))?[ \t])?(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21\x23-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])))*(?:(?:[ \t]*(?:\r\n))?[ \t])?"(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))*(?:(?:(?:(?:[ \t]*(?:\r\n))?[ \t])?(\((?:(?:(?:[ \t]*(?:\r\n))?[ \t])|(?:(?:[\x01-\x08\x0B\x0C\x0E-\x19\x7F]|[\x21-\x27\x2A-\x5B\x5D-\x7E])|(?:\\[\x00-\x08\x0B\x0C\x0E-\x7F])|(?1)))*(?:(?:[ \t]*(?:\r\n))?[ \t])?\)))|(?:(?:[ \t]*(?:\r\n))?[ \t])))?))+?)';
 
+    // Same grammar as PHRASE_PATTERN, with possessive quantifiers
+    // PHRASE_PATTERN is kept for BC, but it can backtrack exponentially
+    private const PHRASE_REGEX = '/(?(DEFINE)'
+        .'(?<fws>(?:[ \t]*+\r\n)?[ \t])'
+        .'(?<comment>\((?:[\x01-\x08\x0B\x0C\x0E-\x19\x21-\x27\x2A-\x5B\x5D-\x7F \t]++|\r\n[ \t]|(?&comment))*+\))'
+        .'(?<cfws>(?:(?&fws)?+(?&comment))*+(?&fws)?+)'
+        .'(?<word>(?&cfws)(?:[a-zA-Z0-9!#$%&\'*+\-\/=?^_`{}|~]++|"(?:(?&fws)?+[\x01-\x08\x0B\x0C\x0E-\x19\x21\x23-\x5B\x5D-\x7F])*+(?&fws)?+")(?&cfws))'
+        .')^(?&word)++$/D';
+
     private static QpMimeHeaderEncoder $encoder;
 
     private string $name;
@@ -33,7 +42,7 @@ abstract class AbstractHeader implements HeaderInterface
     public function __construct(string $name)
     {
         if (!preg_match('/^[\x21-\x7E]++$/D', $name)) {
-            throw new RfcComplianceException(sprintf('The header name "%s" contains characters that are not allowed in a header name.', $name));
+            throw new RfcComplianceException(\sprintf('The header name "%s" contains characters that are not allowed in a header name.', $name));
         }
 
         $this->name = $name;
@@ -95,8 +104,8 @@ abstract class AbstractHeader implements HeaderInterface
         // Treat token as exactly what was given
         $phraseStr = $string;
 
-        // If it's not valid
-        if (!preg_match('/^'.self::PHRASE_PATTERN.'$/D', $phraseStr)) {
+        // If it's not valid, or has many parentheses (without its JIT, PCRE can exhaust the stack on nested comments)
+        if (100 < substr_count($phraseStr, '(') || !preg_match(self::PHRASE_REGEX, $phraseStr)) {
             // .. but it is just ascii text, try escaping some characters
             // and make it a quoted-string
             if (preg_match('/^[\x00-\x08\x0B\x0C\x0E-\x7F]*$/D', $phraseStr)) {
@@ -114,7 +123,9 @@ abstract class AbstractHeader implements HeaderInterface
                 }
                 $phraseStr = $this->encodeWords($header, $string, $usedLength);
             }
-        } elseif (str_contains($phraseStr, '(')) {
+        } elseif (str_contains($phraseStr, '(') || (str_contains($phraseStr, '"') && !preg_match('/^"[^"]*+"$/D', $phraseStr))) {
+            // comments and the quotes around a quoted-string are not displayed, so the name is escaped;
+            // without parentheses, a name that is one quoted-string is kept, as it can have been quoted on purpose
             foreach (['\\', '"'] as $char) {
                 $phraseStr = str_replace($char, '\\'.$char, $phraseStr);
             }
@@ -185,22 +196,28 @@ abstract class AbstractHeader implements HeaderInterface
             $tokens[] = $encodedToken;
         }
 
-        $i = 1;
-        while (isset($tokens[$i + 1])) {
-            // whitespace-only token(s) between 2 encoded tokens; a gap of N spaces yields N - 1 of them
-            $j = $i;
-            while (preg_match('~^[\t ]+$~', $tokens[$j] ?? '')) {
-                ++$j;
+        $mergedTokens = [$tokens[0]];
+        $i = $j = 1;
+        $runEndsEncoded = false;
+        while (isset($tokens[$i])) {
+            if ($j <= $i) {
+                // whitespace-only token(s) between 2 encoded tokens; a gap of N spaces yields N - 1 of them
+                $j = $i;
+                while (preg_match('~^[\t ]+$~', $tokens[$j] ?? '')) {
+                    ++$j;
+                }
+                $runEndsEncoded = $j > $i && isset($tokens[$j]) && $this->tokenNeedsEncoding($tokens[$j]);
             }
-            if ($j > $i && isset($tokens[$j]) && $this->tokenNeedsEncoding($tokens[$i - 1]) && $this->tokenNeedsEncoding($tokens[$j])) {
-                $tokens[$i - 1] .= implode('', \array_slice($tokens, $i, 1 + $j - $i));
-                array_splice($tokens, $i, 1 + $j - $i);
+
+            if ($runEndsEncoded && $this->tokenNeedsEncoding($tokens[$i - 1])) {
+                $mergedTokens[array_key_last($mergedTokens)] .= implode('', \array_slice($tokens, $i, 1 + $j - $i));
+                $i = $j + 1;
             } else {
-                ++$i;
+                $mergedTokens[] = $tokens[$i++];
             }
         }
 
-        return $tokens;
+        return $mergedTokens;
     }
 
     /**
@@ -282,7 +299,7 @@ abstract class AbstractHeader implements HeaderInterface
         foreach ($tokens as $i => $token) {
             // Line longer than specified maximum or token was just a new line
             if (("\r\n" === $token)
-                || ($i > 0 && \strlen($currentLine.$token) > $this->lineLength)
+                || ($i > 0 && \strlen($currentLine) + \strlen($token) > $this->lineLength)
                 && '' !== $currentLine) {
                 $headerLines[] = '';
                 $currentLine = &$headerLines[$lineCount++];

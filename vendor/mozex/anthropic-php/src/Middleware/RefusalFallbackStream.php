@@ -6,10 +6,8 @@ namespace Anthropic\Middleware;
 
 use Closure;
 use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 use stdClass;
-use Throwable;
 
 /**
  * The body of a streamed request `RefusalFallbackMiddleware` handles: the answer's events as they come, and when it
@@ -19,8 +17,9 @@ use Throwable;
  * - The answer's `message_start` waits for its first block, so a refusal before any output costs nothing to redo. It
  *   keeps the first answer's message ID, and a fallback's own start isn't sent.
  * - On a refusal with a credit token (or before any output), the blocks it cut open are closed, its `message_stop`
- *   swallowed, and the next model asked. With `fallback_has_prefill_claim`, the refused partial (after the last
- *   `fallback` block) goes along as an assistant turn the fallback carries on from.
+ *   swallowed, and the next model asked. With a token, the refused partial (after the last `fallback` block) goes along
+ *   as an assistant turn the fallback carries on from, unless `fallback_has_prefill_claim` is `false`: a cloud platform
+ *   can leave the field out.
  * - A fallback's blocks follow the `fallback` block, their indices counting on. The `fallback` block goes out only once
  *   the fallback answers with output, so a hop that fails leaves none.
  * - The final `message_delta`'s `usage.iterations` holds every refused attempt, then the answer's own, the last as
@@ -32,26 +31,8 @@ use Throwable;
  *
  * @internal
  */
-class RefusalFallbackStream implements StreamInterface
+class RefusalFallbackStream extends SplicedStream
 {
-    /**
-     * The spliced bytes not yet read.
-     */
-    private string $out = '';
-
-    /**
-     * The current answer's bytes not yet parsed.
-     */
-    private string $raw = '';
-
-    private StreamInterface $body;
-
-    private bool $upstreamEnded = false;
-
-    private bool $done = false;
-
-    private int $position = 0;
-
     /**
      * Whether `message_start` went out.
      */
@@ -95,10 +76,10 @@ class RefusalFallbackStream implements StreamInterface
     private array $continuation = [];
 
     /**
-     * The refusal a fallback is answering: its start, its `message_delta` and `message_stop`, the token and how many
-     * blocks it claimed.
+     * The refusal a fallback is answering: its start, its `message_delta` and `message_stop`, the token, how many blocks
+     * it claimed and whether server tools ran in it.
      *
-     * @var array{start: ?string, suppressed: bool, delta: string, stop: string, token: ?string, claimed: int, message: array<string, mixed>}|null
+     * @var array{start: ?string, suppressed: bool, delta: string, stop: string, token: ?string, claimed: int, tools: bool, message: array<string, mixed>}|null
      */
     private ?array $held = null;
 
@@ -139,22 +120,8 @@ class RefusalFallbackStream implements StreamInterface
     private array $openBlocks = [];
 
     /**
-     * Its blocks as they fold, by its own index, for a claim.
-     *
-     * @var array<int, stdClass>
-     */
-    private array $blocks = [];
-
-    /**
-     * Its tool inputs' JSON so far, by its own index.
-     *
-     * @var array<int, string>
-     */
-    private array $inputs = [];
-
-    /**
      * @param  list<array<string, mixed>>  $chain
-     * @param  Closure(array<string, mixed>, ?string, list<stdClass>, int): array{0: ?ResponseInterface, 1: int, 2: list<stdClass>}  $send  one hop: the response when it streams, else null, its status and the continuation it went with
+     * @param  Closure(array<string, mixed>, ?string, list<stdClass>, int, bool): array{0: ?ResponseInterface, 1: int, 2: list<stdClass>}  $send  one hop: the response when it streams, else null, its status and the continuation it went with
      * @param  Closure(array<string, mixed>, array<string, mixed>, int): void  $onFallback
      * @param  Closure(int): void  $pin
      */
@@ -171,104 +138,7 @@ class RefusalFallbackStream implements StreamInterface
         $this->served = $model;
     }
 
-    public function read(int $length): string
-    {
-        while ($this->out === '' && ! $this->done) {
-            $this->advance();
-        }
-
-        $chunk = substr($this->out, 0, $length);
-        $this->out = substr($this->out, strlen($chunk));
-        $this->position += strlen($chunk);
-
-        return $chunk;
-    }
-
-    public function eof(): bool
-    {
-        return $this->done && $this->out === '';
-    }
-
-    public function getContents(): string
-    {
-        $contents = '';
-
-        while (! $this->eof()) {
-            $contents .= $this->read(65536);
-        }
-
-        return $contents;
-    }
-
-    public function __toString(): string
-    {
-        try {
-            return $this->getContents();
-        } catch (Throwable) {
-            return '';
-        }
-    }
-
-    public function close(): void
-    {
-        $this->done = true;
-        $this->out = '';
-        $this->body->close();
-    }
-
-    public function detach(): null
-    {
-        $this->close();
-
-        return null;
-    }
-
-    public function getSize(): ?int
-    {
-        return null;
-    }
-
-    public function tell(): int
-    {
-        return $this->position;
-    }
-
-    public function isSeekable(): bool
-    {
-        return false;
-    }
-
-    public function seek(int $offset, int $whence = SEEK_SET): void
-    {
-        throw new RuntimeException('A spliced stream is not seekable.');
-    }
-
-    public function rewind(): void
-    {
-        throw new RuntimeException('A spliced stream is not seekable.');
-    }
-
-    public function isWritable(): bool
-    {
-        return false;
-    }
-
-    public function write(string $string): int
-    {
-        throw new RuntimeException('A spliced stream is not writable.');
-    }
-
-    public function isReadable(): bool
-    {
-        return true;
-    }
-
-    public function getMetadata(?string $key = null): mixed
-    {
-        return $key === null ? [] : null;
-    }
-
-    private function advance(): void
+    protected function advance(): void
     {
         $event = $this->nextEvent();
 
@@ -398,30 +268,6 @@ class RefusalFallbackStream implements StreamInterface
         }
     }
 
-    /**
-     * Folds a delta into its block, for a claim: in place, so a long answer costs no more than its length.
-     */
-    private function fold(int $index, stdClass $delta): void
-    {
-        $block = $this->blocks[$index];
-
-        if (($delta->type ?? null) === 'input_json_delta') {
-            $this->inputs[$index] ??= '';
-            $this->inputs[$index] .= is_string($delta->partial_json ?? null) ? $delta->partial_json : '';
-
-            return;
-        }
-
-        match ($delta->type ?? null) {
-            'text_delta' => self::append($block, 'text', $delta->text ?? null),
-            'thinking_delta' => self::append($block, 'thinking', $delta->thinking ?? null),
-            'signature_delta' => self::append($block, 'signature', $delta->signature ?? null),
-            'citations_delta' => $block->citations = [...(is_array($block->citations ?? null) ? $block->citations : []), $delta->citation ?? null],
-            'compaction_delta' => self::compact($block, $delta),
-            default => null,
-        };
-    }
-
     private function terminal(string $data): void
     {
         $event = self::decode($data);
@@ -446,7 +292,7 @@ class RefusalFallbackStream implements StreamInterface
         }
 
         $this->ledger = [...$this->ledger, ...$this->iterations($event, false)];
-        $claimed = ($details->fallback_has_prefill_claim ?? null) === true ? $this->claim() : [];
+        $claimed = $token !== null && ($details->fallback_has_prefill_claim ?? null) !== false ? $this->claim() : [];
         $this->continuation = [...$this->continuation, ...$claimed];
 
         $start = $this->start === null ? [] : json_decode($this->start, true);
@@ -460,6 +306,7 @@ class RefusalFallbackStream implements StreamInterface
             'stop' => $this->stopAhead(),
             'token' => $token,
             'claimed' => count($claimed),
+            'tools' => array_filter($this->blocks, fn (stdClass $block): bool => in_array($block->type ?? null, RefusalFallbackMiddleware::SERVER_CALLS, true)) !== [],
             'message' => [...$message, 'stop_reason' => 'refusal', 'stop_details' => json_decode(self::encode($details ?? new stdClass), true)],
         ];
         $this->category = $details->category ?? null;
@@ -487,7 +334,7 @@ class RefusalFallbackStream implements StreamInterface
             $this->next = $index + 1;
             ($this->onFallback)($held['message'], $entry, $index);
 
-            [$response, $status, $continuation] = ($this->send)($entry, $held['token'], $this->continuation, $held['claimed']);
+            [$response, $status, $continuation] = ($this->send)($entry, $held['token'], $this->continuation, $held['claimed'], $held['tools']);
             $last = $entry;
 
             if ($response !== null) {
@@ -516,15 +363,12 @@ class RefusalFallbackStream implements StreamInterface
         $this->seams[] = ['from' => $this->served, 'to' => $to, 'category' => $this->category, 'model' => $this->model, 'served' => $this->served];
         $this->model = $this->served = $to;
 
-        $this->body->close();
-        $this->body = $response->getBody();
-        $this->raw = '';
-        $this->upstreamEnded = false;
+        $this->readFrom($response->getBody());
 
         $this->fallingBack = true;
         $this->output = $this->terminalSent = $this->stopSent = false;
         $this->start = null;
-        $this->openBlocks = $this->blocks = $this->inputs = [];
+        $this->openBlocks = [];
 
         ($this->pin)($index);
     }
@@ -632,29 +476,33 @@ class RefusalFallbackStream implements StreamInterface
     }
 
     /**
-     * One answer's `usage.iterations` entries: its own when it reports them, else one from its usage; on the answer
-     * that served, the last is `fallback_message`, and every entry names its model.
+     * One answer's `usage.iterations` entries: its own when it reports them, else one from its usage, the counts its
+     * `message_delta` leaves out (a refusal's input ones) read from its start. On the answer that served, its last
+     * attempt is `fallback_message` (never a compaction or an advisor's call), made when it reports none, and every
+     * entry names its model.
      *
      * @return list<array<array-key, mixed>>
      */
     private function iterations(stdClass $event, bool $served): array
     {
-        $usage = json_decode(self::encode($event->usage ?? new stdClass), true);
-        $usage = is_array($usage) ? $usage : [];
+        $usage = self::usage($event->usage ?? null);
         $entries = array_values(array_filter(is_array($usage['iterations'] ?? null) ? $usage['iterations'] : [], is_array(...)));
+        $attempts = array_keys(array_filter($entries, fn (array $entry): bool => in_array($entry['type'] ?? '', ['', 'message', 'fallback_message'], true)));
+        $last = $attempts === [] ? count($entries) : end($attempts);
 
-        if ($entries === []) {
-            $entries = [array_filter([
+        if ($entries === [] || ($served && $attempts === [])) {
+            // beside iterations of its own, the start's counts are the first of them, already there
+            $message = $entries === [] && $this->start !== null ? self::decode($this->start)->message ?? null : null;
+            $usage = [...self::usage($message instanceof stdClass ? $message->usage ?? null : null), ...array_filter($usage, fn (mixed $value): bool => $value !== null)];
+            $entries[] = array_filter([
                 'type' => 'message',
                 'input_tokens' => $usage['input_tokens'] ?? 0,
                 'output_tokens' => $usage['output_tokens'] ?? 0,
                 'cache_read_input_tokens' => $usage['cache_read_input_tokens'] ?? 0,
                 'cache_creation_input_tokens' => $usage['cache_creation_input_tokens'] ?? 0,
                 'cache_creation' => $usage['cache_creation'] ?? null,
-            ], fn (mixed $value): bool => $value !== null)];
+            ], fn (mixed $value): bool => $value !== null);
         }
-
-        $last = count($entries) - 1;
 
         foreach ($entries as $i => $entry) {
             $type = $entry['type'] ?? null;
@@ -675,9 +523,22 @@ class RefusalFallbackStream implements StreamInterface
     }
 
     /**
+     * A usage object as an array.
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function usage(mixed $usage): array
+    {
+        $decoded = json_decode(self::encode($usage ?? new stdClass), true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
      * The refused partial a fallback carries on from: the answer's blocks after its last `fallback` block, tool inputs
      * decoded, an empty one as `{}`, and the last text without trailing whitespace, which the API refuses at the end of
-     * an assistant turn. A client `tool_use` goes, as the fallback credit guide says: nothing answers it.
+     * an assistant turn, or without the text itself when nothing else was in it. A client `tool_use` goes, as the
+     * fallback credit guide says: nothing answers it.
      *
      * @return list<stdClass>
      */
@@ -693,7 +554,8 @@ class RefusalFallbackStream implements StreamInterface
                 continue;
             }
 
-            if (($block->type ?? null) === 'tool_use') {
+            // a text block cut before its first word is refused too: "text content blocks must be non-empty"
+            if (($block->type ?? null) === 'tool_use' || (($block->type ?? null) === 'text' && ($block->text ?? '') === '')) {
                 continue;
             }
 
@@ -708,10 +570,14 @@ class RefusalFallbackStream implements StreamInterface
             $claim[] = $block;
         }
 
-        $last = end($claim);
-
-        if ($last instanceof stdClass && ($last->type ?? null) === 'text' && is_string($last->text ?? null)) {
+        while (($last = end($claim)) instanceof stdClass && ($last->type ?? null) === 'text' && is_string($last->text ?? null)) {
             $last->text = rtrim($last->text, " \t\r\n");
+
+            if ($last->text !== '') {
+                break;
+            }
+
+            array_pop($claim);
         }
 
         return $claim;
@@ -748,80 +614,6 @@ class RefusalFallbackStream implements StreamInterface
     }
 
     /**
-     * The current answer's next event: its name and its data, the `data:` lines joined; null at its end.
-     *
-     * @return array{0: string, 1: string}|null
-     */
-    private function nextEvent(): ?array
-    {
-        $name = '';
-        $data = [];
-
-        while (($line = $this->line()) !== null) {
-            if ($line === '') {
-                if ($data === [] && $name === '') {
-                    continue;
-                }
-
-                return self::event($name, $data);
-            }
-
-            if (str_starts_with($line, 'event:')) {
-                $name = trim(substr($line, 6));
-            } elseif (str_starts_with($line, 'data:')) {
-                $value = substr($line, 5);
-                $data[] = str_starts_with($value, ' ') ? substr($value, 1) : $value;
-            }
-        }
-
-        // An event the stream ended in the middle of still counts, as the client's own reader dispatches it.
-        return $data === [] ? null : self::event($name, $data);
-    }
-
-    /**
-     * An event from its name and its `data:` lines, joined; without an `event:` line, it's named by its data's `type`.
-     *
-     * @param  list<string>  $lines
-     * @return array{0: string, 1: string}
-     */
-    private static function event(string $name, array $lines): array
-    {
-        $data = implode("\n", $lines);
-
-        if ($name === '') {
-            $type = self::decode($data)->type ?? null;
-            $name = is_string($type) ? $type : 'message';
-        }
-
-        return [$name, $data];
-    }
-
-    private function line(): ?string
-    {
-        while (($position = strpos($this->raw, "\n")) === false) {
-            if ($this->upstreamEnded || $this->body->eof()) {
-                $this->upstreamEnded = true;
-
-                if ($this->raw === '') {
-                    return null;
-                }
-
-                $line = $this->raw;
-                $this->raw = '';
-
-                return rtrim($line, "\r");
-            }
-
-            $this->raw .= $this->body->read(8192);
-        }
-
-        $line = substr($this->raw, 0, $position);
-        $this->raw = substr($this->raw, $position + 1);
-
-        return rtrim($line, "\r");
-    }
-
-    /**
      * Sets a `message_delta`'s `usage.iterations`, its other usage kept.
      *
      * @param  list<array<array-key, mixed>>  $iterations
@@ -842,46 +634,6 @@ class RefusalFallbackStream implements StreamInterface
 
         if ($message instanceof stdClass && property_exists($message, 'input_transformations') && ! property_exists($event, 'input_transformations')) {
             $event->input_transformations = $message->input_transformations;
-        }
-    }
-
-    private function emit(string $type, string $data): void
-    {
-        $this->out .= "event: {$type}\ndata: ".str_replace("\n", "\ndata: ", $data)."\n\n";
-    }
-
-    private static function decode(string $data): ?stdClass
-    {
-        $decoded = json_decode($data);
-
-        return $decoded instanceof stdClass ? $decoded : null;
-    }
-
-    private static function encode(mixed $value): string
-    {
-        return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-    }
-
-    private static function append(stdClass $block, string $field, mixed $text): void
-    {
-        if (! is_string($block->{$field} ?? null)) {
-            $block->{$field} = '';
-        }
-
-        $block->{$field} .= is_string($text) ? $text : '';
-    }
-
-    /**
-     * Only the keys the delta sends: a replayed compaction block with one more is refused.
-     */
-    private static function compact(stdClass $block, stdClass $delta): void
-    {
-        if (is_string($delta->content ?? null)) {
-            self::append($block, 'content', $delta->content);
-        }
-
-        if (property_exists($delta, 'encrypted_content')) {
-            $block->encrypted_content = $delta->encrypted_content;
         }
     }
 }

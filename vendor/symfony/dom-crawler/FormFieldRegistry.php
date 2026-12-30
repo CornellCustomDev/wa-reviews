@@ -59,7 +59,9 @@ class FormFieldRegistry
             }
             $target = &$target[$path];
         }
-        unset($target[array_shift($segments)]);
+        if (\is_array($target)) {
+            unset($target[array_shift($segments)]);
+        }
     }
 
     /**
@@ -136,7 +138,7 @@ class FormFieldRegistry
     private function walk(array $array, ?string $base = '', array &$output = []): array
     {
         foreach ($array as $k => $v) {
-            $path = $base ? \sprintf('%s[%s]', $base, $k) : $k;
+            $path = '' !== (string) $base ? \sprintf('%s[%s]', $base, $k) : $k;
             if (\is_array($v)) {
                 $this->walk($v, $path, $output);
             } else {

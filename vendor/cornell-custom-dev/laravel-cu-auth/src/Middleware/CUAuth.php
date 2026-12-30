@@ -37,7 +37,7 @@ class CUAuth
 
         // If we don't have a remote identity, redirect to the SSO login route.
         if (! $this->identityManager->hasRemoteIdentity()) {
-            return redirect()->route('cu-auth.sso-login', ['redirect_url' => $request->fullUrl()]);
+            return redirect()->route('cu-auth.sso-login', ['redirect_url' => $this->ssoReturnUrl($request)]);
         }
 
         // If requiring a local user, attempt to log in the user.
@@ -54,5 +54,21 @@ class CUAuth
         }
 
         return $next($request);
+    }
+
+    /**
+     * The URL to return to after SSO.
+     *
+     * On the "login" route, this is the URL that Laravel's auth middleware saved as the intended URL before
+     * redirecting there. The SSO return URL travels with the IdP request (RelayState), so it survives the
+     * IdP's cross-site POST to sso/acs, which arrives without the Lax session cookie and starts a new session.
+     */
+    protected function ssoReturnUrl(Request $request): string
+    {
+        if ($request->routeIs('login') && $request->hasSession()) {
+            return $request->session()->pull('url.intended', $request->fullUrl());
+        }
+
+        return $request->fullUrl();
     }
 }

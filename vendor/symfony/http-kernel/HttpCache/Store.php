@@ -24,8 +24,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class Store implements StoreInterface
 {
-    /** @var \SplObjectStorage<Request, string> */
-    private \SplObjectStorage $keyCache;
+    /** @var \WeakMap<Request, string> */
+    private \WeakMap $keyCache;
     /** @var array<string, resource> */
     private array $locks = [];
     private int|false $pid;
@@ -48,7 +48,7 @@ class Store implements StoreInterface
         if (!is_dir($this->root) && !@mkdir($this->root, 0o777, true) && !is_dir($this->root)) {
             throw new \RuntimeException(\sprintf('Unable to create the store directory (%s).', $this->root));
         }
-        $this->keyCache = new \SplObjectStorage();
+        $this->keyCache = new \WeakMap();
         $this->options['private_headers'] ??= ['Set-Cookie'];
     }
 
@@ -188,6 +188,12 @@ class Store implements StoreInterface
     public function write(Request $request, Response $response): string
     {
         $key = $this->getCacheKey($request);
+
+        // A response that varies on "*" never matches another request, so no entry is written
+        if (\in_array('*', $response->getVary(), true)) {
+            return $key;
+        }
+
         $storedEnv = $this->persistRequest($request);
 
         if ($response->headers->has('X-Body-File')) {
@@ -250,7 +256,8 @@ class Store implements StoreInterface
      */
     protected function generateContentDigest(Response $response): string
     {
-        return 'en'.hash('xxh128', $response->getContent());
+        // all the entries with the same digest share one body file, so the hash must resist collisions
+        return 'en'.hash('sha256', $response->getContent());
     }
 
     /**
@@ -267,7 +274,12 @@ class Store implements StoreInterface
         foreach ($this->getMetadata($key) as $entry) {
             $response = $this->restoreResponse($entry[1]);
             if ($response->isFresh()) {
-                $response->expire();
+                // Response::expire() would store an Age header that never grows, as the age of stored responses is computed from their Date
+                $now = time();
+                $response->setDate(\DateTimeImmutable::createFromFormat('U', (string) ($now - $response->getMaxAge())));
+                if ($response->headers->has('Expires')) {
+                    $response->setExpires(\DateTimeImmutable::createFromFormat('U', (string) $now));
+                }
                 $modified = true;
                 $entries[] = [$entry[0], $this->persistResponse($response)];
             } else {
@@ -295,6 +307,11 @@ class Store implements StoreInterface
         }
 
         foreach (preg_split('/[\s,]+/', $vary) as $header) {
+            // "Vary: *" always fails to match, see RFC 9111, section 4.1
+            if ('*' === $header) {
+                return false;
+            }
+
             $key = str_replace('_', '-', strtolower($header));
             $v1 = $env1[$key] ?? null;
             $v2 = $env2[$key] ?? null;
@@ -395,7 +412,7 @@ class Store implements StoreInterface
         @fwrite($fp, $data);
         @fclose($fp);
 
-        if ($data != file_get_contents($tmpFile)) {
+        if ($data !== file_get_contents($tmpFile)) {
             @unlink($tmpFile);
 
             return false;
@@ -434,7 +451,8 @@ class Store implements StoreInterface
         if ('QUERY' === $request->getMethod()) {
             // add null byte to separate the URI from the body and avoid boundary collisions
             // which could lead to cache poisoning
-            $key .= "\0".$request->getContent();
+            // the content type is added as it tells how the body is read
+            $key .= "\0".$request->headers->get('Content-Type', '')."\0".$request->getContent();
         }
 
         return 'md'.hash('sha256', $key);

@@ -27,7 +27,7 @@ class StandardSessionConnection implements SessionConnectionInterface
     {
         try {
             return $this->readWithoutLock($id);
-        } catch (DynamoDbException $e) {
+        } catch (DynamoDbException) {
             // Could not retrieve item, so return nothing.
             return [];
         }
@@ -56,7 +56,7 @@ class StandardSessionConnection implements SessionConnectionInterface
          ]);
 
         // Get the item values
-        $result = isset($result['Item']) ? $result['Item'] : [];
+        $result = $result['Item'] ?? [];
         foreach ($result as $key => $value) {
             $item[$key] = current($value);
         }
@@ -94,7 +94,7 @@ class StandardSessionConnection implements SessionConnectionInterface
                 'AttributeUpdates' => $attributes,
             ]);
         } catch (DynamoDbException $e) {
-            return $this->triggerError("Error writing session $id: {$e->getMessage()}");
+            return $this->triggerError("Error writing session: {$e->getMessage()}");
         }
     }
 
@@ -106,7 +106,7 @@ class StandardSessionConnection implements SessionConnectionInterface
                 'Key'       => $this->formatKey($id),
             ]);
         } catch (DynamoDbException $e) {
-            return $this->triggerError("Error deleting session $id: {$e->getMessage()}");
+            return $this->triggerError("Error deleting session: {$e->getMessage()}");
         }
     }
 

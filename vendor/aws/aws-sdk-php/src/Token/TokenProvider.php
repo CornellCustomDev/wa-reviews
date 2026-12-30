@@ -5,6 +5,7 @@ use Aws;
 use Aws\CacheInterface;
 use Aws\Exception\TokenException;
 use GuzzleHttp\Promise;
+use GuzzleHttp\Promise\PromiseInterface;
 
 /**
  * Token providers are functions that accept no arguments and return a
@@ -86,15 +87,13 @@ class TokenProvider
     /**
      * Create a token provider function from a static token.
      *
-     * @param TokenInterface $token
-     *
      * @return callable
      */
     public static function fromToken(TokenInterface $token)
     {
         $promise = Promise\Create::promiseFor($token);
 
-        return static function () use ($promise) {
+        return static function () use ($promise): PromiseInterface {
             return $promise;
         };
     }
@@ -111,7 +110,7 @@ class TokenProvider
         $links = func_get_args();
         //Common use case for when aws_shared_config_files is false
         if (empty($links)) {
-            return static function () {
+            return static function (): PromiseInterface {
                 return Promise\Create::promiseFor(false);
             };
         }
@@ -147,9 +146,7 @@ class TokenProvider
 
             // Create the initial promise that will be used as the cached value
             // until it expires.
-            if (null === $result) {
-                $result = $provider();
-            }
+            $result ??= $provider();
 
             // Return a token that could expire and refresh when needed.
             return $result
@@ -165,7 +162,7 @@ class TokenProvider
                     }
                     return $result = $provider();
                 })
-                ->otherwise(function($reason) use (&$result) {
+                ->otherwise(function ($reason) use (&$result): PromiseInterface {
                     // Cleanup rejected promise.
                     $result = null;
                     return Promise\Create::promiseFor(null);
@@ -209,7 +206,7 @@ class TokenProvider
                 ->then(function (TokenInterface $token) use (
                     $cache,
                     $cacheKey
-                ) {
+                ): TokenInterface {
                     $cache->set(
                         $cacheKey,
                         ['token' => $token],
@@ -235,9 +232,7 @@ class TokenProvider
             foreach ($configProfileData as $name => $profile) {
                 // standardize config profile names
                 $name = str_replace('profile ', '', $name);
-                if (!isset($profiles[$name])) {
-                    $profiles[$name] = $profile;
-                }
+                $profiles[$name] ??= $profile;
             }
         }
 

@@ -229,7 +229,7 @@ function recursive_dir_iterator($path, $context = null)
                 $queue[] = $iterator;
                 $iterator = map(
                     dir_iterator($fullPath, $context),
-                    function ($file) use ($fullPath, $pathLen) {
+                    function ($file) use ($fullPath, $pathLen): string {
                         return substr("{$fullPath}/{$file}", $pathLen);
                     }
                 );
@@ -310,7 +310,7 @@ function serialize(CommandInterface $command)
 
     // Return a mock result.
     $handlerList->setHandler(
-        function (CommandInterface $_, RequestInterface $r) use (&$request) {
+        function (CommandInterface $_, RequestInterface $r) use (&$request): FulfilledPromise {
             $request = $r;
             return new FulfilledPromise(new Result([]));
         }
@@ -391,7 +391,6 @@ function is_valid_hostname($hostname)
 /**
  * Checks if supplied parameter is a valid host label
  *
- * @param $label
  * @return bool
  */
 function is_valid_hostlabel($label)
@@ -404,7 +403,6 @@ function is_valid_hostlabel($label)
  * Ignores '#' full line comments, which parse_ini_file no longer does in
  * PHP 7+.
  *
- * @param $filename
  * @param bool $process_sections
  * @param int $scanner_mode
  * @return array|bool
@@ -592,7 +590,6 @@ function parse_ini_file(
  * Outputs boolean value of input for a select range of possible values,
  * null otherwise
  *
- * @param $input
  * @return bool|null
  */
 function boolean_value($input)
@@ -630,8 +627,6 @@ function boolean_value($input)
 /**
  * Parses ini sections with subsections (i.e. the service section)
  *
- * @param $filename
- * @param $filename
  * @return array
  */
 function parse_ini_section_with_subsections($filename, $section_name) {
@@ -655,7 +650,8 @@ function parse_ini_section_with_subsections($filename, $section_name) {
             && trim($line, '[]') === $section_name)
         {
             while (!feof($stream)) {
-                $line = trim(fgets($stream));
+                $raw_line = fgets($stream);
+                $line = trim($raw_line);
 
                 if (empty($line) || in_array($line[0], [';', '#'])) {
                     continue;
@@ -669,12 +665,16 @@ function parse_ini_section_with_subsections($filename, $section_name) {
                     break;
                 }
 
-                // Whitespace around "=" is optional. A line with no value
-                // after "=" starts a new subsection.
+                // Whitespace around "=" is optional. The shared config format
+                // writes each service identifier at the start of its line and
+                // indents that service's settings beneath it, so only an
+                // unindented line with no value after "=" starts a new
+                // subsection. An indented line with no value is a setting of
+                // the current subsection and is kept with an empty value.
                 $parts = explode('=', $line, 2);
                 $key = trim($parts[0]);
                 $value = isset($parts[1]) ? trim($parts[1]) : '';
-                if ($value !== '') {
+                if ($value !== '' || ltrim($raw_line) !== $raw_line) {
                     if (empty($current_subsection)) {
                         $config[$key] = $value;
                     } else {
@@ -695,7 +695,6 @@ function parse_ini_section_with_subsections($filename, $section_name) {
 /**
  * Checks if an input is a valid epoch time
  *
- * @param $input
  * @return bool
  */
 function is_valid_epoch($input)
@@ -712,7 +711,6 @@ function is_valid_epoch($input)
 /**
  * Checks if an input is a fips pseudo region
  *
- * @param $region
  * @return bool
  */
 function is_fips_pseudo_region($region)
@@ -723,7 +721,6 @@ function is_fips_pseudo_region($region)
 /**
  * Returns a region without a fips label
  *
- * @param $region
  * @return string
  */
 function strip_fips_pseudo_regions($region)
@@ -733,10 +730,6 @@ function strip_fips_pseudo_regions($region)
 
 /**
  * Checks if an array is associative
- *
- * @param array $array
- *
- * @return bool
  */
 function is_associative(array $array): bool
 {
@@ -751,14 +744,11 @@ function is_associative(array $array): bool
  * Decorates a PSR-7 stream so close() detaches the underlying resource
  * instead of fclose()-ing it. Use at sites where the SDK wraps a
  * user-owned PHP resource.
- *
- * @param StreamInterface $stream
- * @return StreamInterface
  */
 function detach_on_close_stream(StreamInterface $stream): StreamInterface
 {
     return FnStream::decorate($stream, [
-        'close' => static function () use ($stream) {
+        'close' => static function () use ($stream): void {
             $stream->detach();
         },
     ]);

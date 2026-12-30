@@ -24,18 +24,27 @@ final class Base64ContentEncoder extends Base64Encoder implements ContentEncoder
             throw new \TypeError(\sprintf('Method "%s" takes a stream as a first argument.', __METHOD__));
         }
 
-        $filter = stream_filter_append($stream, 'convert.base64-encode', \STREAM_FILTER_READ, [
-            'line-length' => 0 >= $maxLineLength || 76 < $maxLineLength ? 76 : $maxLineLength,
-            'line-break-chars' => "\r\n",
-        ]);
-        if (!\is_resource($filter)) {
-            throw new RuntimeException('Unable to set the base64 content encoder to the filter.');
+        if (0 >= $maxLineLength || 76 < $maxLineLength) {
+            $maxLineLength = 76;
         }
 
+        $data = $lineBreak = '';
         while (!feof($stream)) {
-            yield fread($stream, 16372);
+            if (false === $chunk = fread($stream, 16372)) {
+                throw new RuntimeException('Unable to read the content stream.');
+            }
+
+            $data .= $chunk;
+            if ($length = \strlen($data) - \strlen($data) % (3 * $maxLineLength)) {
+                yield $lineBreak.$this->encodeString(substr($data, 0, $length), 'utf-8', 0, $maxLineLength);
+                $data = substr($data, $length);
+                $lineBreak = "\r\n";
+            }
         }
-        stream_filter_remove($filter);
+
+        if ('' !== $data) {
+            yield $lineBreak.$this->encodeString($data, 'utf-8', 0, $maxLineLength);
+        }
     }
 
     public function getName(): string

@@ -12,6 +12,10 @@ use Anthropic\Exceptions\RetryableException;
 use Anthropic\Exceptions\TimeoutException;
 use Anthropic\Exceptions\TransporterException;
 use Anthropic\Exceptions\UnserializableResponse;
+use Anthropic\Responses\Concerns\ReadsReadyBytes;
+use Anthropic\Resumption\AutoResume;
+use Anthropic\Resumption\AutoResumes;
+use Anthropic\Schema\EmptyObjects;
 use Anthropic\ValueObjects\ClientSettings;
 use Anthropic\ValueObjects\Transporter\BaseUri;
 use Anthropic\ValueObjects\Transporter\Headers;
@@ -22,11 +26,12 @@ use Anthropic\ValueObjects\Transporter\Response;
 use Closure;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\RequestException;
+use Http\Discovery\Psr17Factory;
+use InvalidArgumentException;
 use JsonException;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Client\NetworkExceptionInterface;
-use Psr\Http\Client\RequestExceptionInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -36,8 +41,10 @@ use Throwable;
 /**
  * @internal
  */
-class HttpTransporter implements TransporterContract
+class HttpTransporter implements AutoResumes, TransporterContract
 {
+    use ReadsReadyBytes;
+
     /**
      * Creates a new Http Transporter instance.
      *
@@ -61,6 +68,7 @@ class HttpTransporter implements TransporterContract
         private readonly ?float $timeout = null,
         private readonly ?float $connectTimeout = null,
         private readonly ?Closure $streamCompletionHandler = null,
+        private readonly ?AutoResume $autoResume = null,
     ) {
         // ..
     }
@@ -72,7 +80,7 @@ class HttpTransporter implements TransporterContract
     {
         $request = $payload->toRequest($this->baseUri, $this->headers, $this->queryParams);
 
-        $response = $this->send($request, $this->client->sendRequest(...));
+        $response = $this->dispatch($request, $this->client->sendRequest(...));
 
         $contents = self::contents($response);
 
@@ -83,10 +91,20 @@ class HttpTransporter implements TransporterContract
         }
 
         try {
-            /** @var array{error?: array{message: string, type: string}} $data */
+            /** @var array{error?: array{message: string, type: string}, content?: mixed, data?: mixed} $data */
             $data = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $jsonException) {
             throw new UnserializableResponse($jsonException, $response);
+        }
+
+        // a Messages reply goes back with its tool inputs as Claude wrote them
+        if (is_array($data['content'] ?? null)) {
+            $data['content'] = EmptyObjects::inputs($data['content'], $contents, 'content');
+        }
+
+        // and so do the tool calls in a page of a session's history
+        if (is_array($data['data'] ?? null)) {
+            $data['data'] = EmptyObjects::inputs($data['data'], $contents, 'data');
         }
 
         return Response::from($data, $response->getHeaders());
@@ -99,7 +117,7 @@ class HttpTransporter implements TransporterContract
     {
         $request = $payload->toRequest($this->baseUri, $this->headers, $this->queryParams);
 
-        $response = $this->send($request, $this->client->sendRequest(...));
+        $response = $this->dispatch($request, $this->client->sendRequest(...));
 
         $contents = self::contents($response);
 
@@ -115,7 +133,7 @@ class HttpTransporter implements TransporterContract
     {
         $request = $payload->toRequest($this->baseUri, $this->headers, $this->queryParams);
 
-        $response = $this->send($request, $this->client->sendRequest(...));
+        $response = $this->dispatch($request, $this->client->sendRequest(...));
 
         $contents = self::contents($response);
 
@@ -136,9 +154,9 @@ class HttpTransporter implements TransporterContract
     {
         $request = $payload->toRequest($this->baseUri, $this->headers, $this->queryParams);
 
-        $response = $this->send($request, $this->streamHandler);
+        $response = $this->dispatch($request, $this->streamHandler);
 
-        $this->throwIfError($response);
+        $this->throwUnlessStreamed($response);
 
         return $response;
     }
@@ -173,6 +191,7 @@ class HttpTransporter implements TransporterContract
             $this->timeout,
             $this->connectTimeout,
             $this->streamCompletionHandler,
+            $this->autoResume,
         );
     }
 
@@ -201,7 +220,29 @@ class HttpTransporter implements TransporterContract
             $this->maxRetries,
             $this->timeout,
             $this->connectTimeout,
+            $this->autoResume?->maxResumes,
         );
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function autoResume(): ?AutoResume
+    {
+        return $this->autoResume;
+    }
+
+    /**
+     * Sends the request, and with `withAutoResume()` the ones that finish its turn, each through `send()`: outside the
+     * retries, so one that fails never starts the turn over.
+     *
+     * @param  Closure(RequestInterface): ResponseInterface  $handler
+     */
+    private function dispatch(RequestInterface $request, Closure $handler): ResponseInterface
+    {
+        $send = fn (RequestInterface $request): ResponseInterface => $this->send($request, $handler);
+
+        return $this->autoResume === null ? $send($request) : $this->autoResume->send($request, $send, $this->throwUnlessStreamed(...));
     }
 
     /**
@@ -237,9 +278,19 @@ class HttpTransporter implements TransporterContract
 
             $this->logger?->info('Anthropic response', [
                 'status' => $response->getStatusCode(),
-                'request_id' => $response->getHeaderLine('request-id'),
+                'request_id' => ErrorException::requestIdOf($response) ?? '',
                 'duration_ms' => (int) ((hrtime(true) - $started) / 1_000_000),
             ]);
+
+            // A 503's code can say the request was carried out. A streamed request creates nothing, and its body could
+            // take as long as the timeout to read.
+            if ($response->getStatusCode() === 503 && $handler !== $this->streamHandler) {
+                $response = self::rereadable($response);
+
+                if (self::wasCarriedOut($response)) {
+                    return $response;
+                }
+            }
 
             if (! $this->shouldRetry($response) || ! $this->canRetry($attempt, $request)) {
                 return $response;
@@ -269,12 +320,20 @@ class HttpTransporter implements TransporterContract
 
             throw match (true) {
                 $this->isTimeout($clientException) => new TimeoutException($clientException),
-                // Guzzle reports a cURL failure without a response (a reset connection, a TLS error) as a RequestException.
                 $clientException instanceof NetworkExceptionInterface,
-                $clientException instanceof RequestException && ! $clientException->hasResponse() => new ConnectionException($clientException),
+                self::gotNoAnswer($clientException) => new ConnectionException($clientException),
                 default => new TransporterException($clientException),
             };
         }
+    }
+
+    /**
+     * Whether it's Guzzle 7's exception for a cURL failure without a response (a reset connection, a TLS error). Guzzle 8
+     * throws PSR-18's network exception for those, and its `RequestException`, for a request it can't send, has no response.
+     */
+    private static function gotNoAnswer(ClientExceptionInterface $exception): bool
+    {
+        return $exception instanceof RequestException && method_exists($exception, 'hasResponse') && $exception->hasResponse() === false;
     }
 
     /**
@@ -294,6 +353,34 @@ class HttpTransporter implements TransporterContract
             'false' => false,
             default => in_array($status, [408, 409, 429], true) || $status >= 500,
         };
+    }
+
+    /**
+     * Whether a 503's error code says the API acted all the same: another `workspace_created_incomplete` create would
+     * make another workspace.
+     */
+    private static function wasCarriedOut(ResponseInterface $response): bool
+    {
+        $data = json_decode((string) $response->getBody(), true);
+        $error = is_array($data) ? $data['error'] ?? null : null;
+        $details = is_array($error) ? $error['details'] ?? null : null;
+
+        return is_array($details) && ($details['error_code'] ?? null) === 'workspace_created_incomplete';
+    }
+
+    /**
+     * The response with its body copied, so it can be read more than once. One that can't be read, such as one a
+     * middleware closed or a connection that drops partway, reads as empty, so the request is retried all the same.
+     */
+    private static function rereadable(ResponseInterface $response): ResponseInterface
+    {
+        try {
+            $contents = self::contents($response);
+        } catch (Throwable) {
+            $contents = '';
+        }
+
+        return $response->withBody((new Psr17Factory)->createStream($contents));
     }
 
     /**
@@ -368,13 +455,13 @@ class HttpTransporter implements TransporterContract
      */
     private function isTimeout(ClientExceptionInterface $exception): bool
     {
-        $message = $exception->getMessage();
-
-        // The message ends with the request's URL, which may itself contain "timeout".
-        if ($exception instanceof NetworkExceptionInterface || $exception instanceof RequestExceptionInterface) {
-            $uri = $exception->getRequest()->getUri();
-            $message = str_replace([(string) $uri, (string) $uri->withUserInfo('')], '', $message);
+        // a timeout set to what the client doesn't take
+        if ($exception instanceof InvalidArgumentException) {
+            return false;
         }
+
+        // the message names the request's URL, which may itself contain "timeout", each client in a form of its own
+        $message = preg_replace('#https?://\S+#i', '', $exception->getMessage()) ?? '';
 
         return preg_match('/timed? ?out|max duration/i', $message) === 1;
     }
@@ -391,6 +478,19 @@ class HttpTransporter implements TransporterContract
     }
 
     /**
+     * Throws for an answer that isn't a stream to read: an error, or a redirect, which the stream handler doesn't follow
+     * and whose own body would read as an empty stream.
+     */
+    private function throwUnlessStreamed(ResponseInterface $response): void
+    {
+        $this->throwIfError($response);
+
+        if ($response->getStatusCode() >= 300) {
+            throw ErrorException::forStatus("The answer to a streamed request was a redirect ({$response->getStatusCode()}), which the client doesn't follow: check the base URI.", $response);
+        }
+    }
+
+    /**
      * Throws for every status of 400 and above: with the API's error when the body carries one,
      * otherwise with the first line of the body's text.
      */
@@ -400,7 +500,7 @@ class HttpTransporter implements TransporterContract
             return;
         }
 
-        $contents ??= self::contents($response);
+        $contents ??= self::arrived($response->getBody());
 
         try {
             /** @var mixed $data */
@@ -410,6 +510,13 @@ class HttpTransporter implements TransporterContract
         }
 
         $error = is_array($data) ? $data['error'] ?? null : null;
+
+        // A cloud platform's own layer answers `{"message": ...}` or `{"Message": ...}`, with no error object, and a gateway
+        // may set `error` beside it to a flag or a number.
+        if (is_array($data) && ! is_string($error) && ! is_array($error)) {
+            $message = $data['message'] ?? $data['Message'] ?? null;
+            $error = is_string($message) && $message !== '' ? $message : null;
+        }
 
         /** @var array{message?: string|array<int, string>, type?: ?string, details?: mixed, request_id?: ?string}|null $error */
         $error = match (true) {

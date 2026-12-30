@@ -56,8 +56,6 @@ trait DecryptionTraitV3
      * @param string $commitmentPolicy Commitment Policy to use for decrypting objects.
      * @param array $options Options used for decryption.
      *
-     * @return AesStreamInterface
-     *
      * @throws \InvalidArgumentException Thrown when a value in $cipherOptions
      *                                   is not valid.
      *
@@ -79,7 +77,7 @@ trait DecryptionTraitV3
             );
             // PHP only supports one commiting algorithm suite
             $algorithmSuite = AlgorithmSuite::ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY;
-            $options['@CipherOptions'] = $options['@CipherOptions'] ?? [];
+            $options['@CipherOptions'] ??= [];
             $options['@CipherOptions']['Iv'] = str_repeat("\1", 12);
             $options['@CipherOptions']['TagLength'] = $algorithmSuite->getCipherTagLengthInBytes();
 
@@ -140,7 +138,7 @@ trait DecryptionTraitV3
                 MetadataEnvelope::getV3Fields(),
                 "Expected V2 only fields but found V3 fields in header metadata."
             );
-            $options['@CipherOptions'] = $options['@CipherOptions'] ?? [];
+            $options['@CipherOptions'] ??= [];
             $options['@CipherOptions']['Iv'] = base64_decode(
                 $envelope[MetadataEnvelope::IV_HEADER]
             );
@@ -400,8 +398,6 @@ trait DecryptionTraitV3
      * @param array $cipherOptions Options for use in determining the cipher to
      *                             be used for encrypting data.
      *
-     * @return AesStreamInterface
-     *
      * @internal
      */
     protected function getNonCommitingDecryptingStream(
@@ -426,9 +422,7 @@ trait DecryptionTraitV3
                     $cek,
                     $cipherOptions['Iv'],
                     $cipherOptions['Tag'],
-                    $cipherOptions['Aad'] = isset($cipherOptions['Aad'])
-                    ? $cipherOptions['Aad']
-                    : '',
+                    $cipherOptions['Aad'] = $cipherOptions['Aad'] ?? '',
                     $cipherOptions['TagLength'] ?: null,
                     $cipherOptions['KeySize']
                 );

@@ -144,7 +144,7 @@ trait S3ClientTrait
         $iter = $this->getIterator('ListObjects', $params);
 
         if ($regex) {
-            $iter = \Aws\filter($iter, function ($c) use ($regex) {
+            $iter = \Aws\filter($iter, function ($c) use ($regex): int|false {
                 return preg_match($regex, $c['Key']);
             });
         }
@@ -258,7 +258,7 @@ trait S3ClientTrait
             if (!empty($element->Region)) {
                 return (string)$element->Region;
             }
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             // Fallthrough on exceptions from parsing
         }
         return false;

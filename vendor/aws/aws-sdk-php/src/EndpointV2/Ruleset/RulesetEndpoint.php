@@ -8,20 +8,16 @@ namespace Aws\EndpointV2\Ruleset;
  */
 class RulesetEndpoint
 {
-    /** @var string */
-    private $url;
-
-    /** @var array */
-    private $properties;
-
-    /** @var array */
-    private $headers;
-
-    public function __construct($url, $properties = null, $headers = null)
-    {
-        $this->url = $url;
-        $this->properties = $properties;
-        $this->headers = $headers;
+    /**
+     * @param string $url
+     * @param array $properties
+     * @param array $headers
+     */
+    public function __construct(
+        private $url,
+        private $properties = null,
+        private $headers = null,
+    ) {
     }
 
     /**
@@ -33,7 +29,6 @@ class RulesetEndpoint
     }
 
     /**
-     * @param $property
      * @return mixed
      */
     public function getProperty($property)

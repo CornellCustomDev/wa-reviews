@@ -7,10 +7,6 @@ class PartitionEndpointProvider
 {
     /** @var Partition[] */
     private $partitions;
-    /** @var string */
-    private $defaultPartition;
-    /** @var array  */
-    private $options;
 
     /**
      * The 'options' parameter accepts the following arguments:
@@ -22,27 +18,24 @@ class PartitionEndpointProvider
      *   to use the regional endpoint, 'legacy' to use the legacy global endpoint.
      *   Defaults to 'legacy'.
      *
-     * @param array $partitions
      * @param string $defaultPartition
      * @param array $options
      */
     public function __construct(
         array $partitions,
-        $defaultPartition = 'aws',
-        $options = []
+        private $defaultPartition = 'aws',
+        private $options = []
     ) {
-        $this->partitions = array_map(function (array $definition) {
+        $this->partitions = array_map(function (array $definition): Partition {
             return new Partition($definition);
         }, array_values($partitions));
-        $this->defaultPartition = $defaultPartition;
-        $this->options = $options;
     }
 
     public function __invoke(array $args = [])
     {
         $partition = $this->getPartition(
-            isset($args['region']) ? $args['region'] : '',
-            isset($args['service']) ? $args['service'] : ''
+            $args['region'] ?? '',
+            $args['service'] ?? ''
         );
         $args['options'] = $this->options;
 
@@ -104,8 +97,6 @@ class PartitionEndpointProvider
     /**
      * Copy endpoint data for other prefixes used by a given service
      *
-     * @param $data
-     * @param $prefixData
      * @return array
      */
     public static function mergePrefixData($data, $prefixData)

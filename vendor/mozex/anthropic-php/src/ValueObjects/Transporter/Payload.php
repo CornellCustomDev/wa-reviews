@@ -9,10 +9,19 @@ use Anthropic\Enums\Transporter\ContentType;
 use Anthropic\Enums\Transporter\Method;
 use Anthropic\Exceptions\InvalidArgumentException;
 use Anthropic\ValueObjects\ResourceUri;
+use Anthropic\ValueObjects\Upload;
+use BackedEnum;
+use DateTimeInterface;
 use Http\Discovery\Psr17Factory;
 use Http\Message\MultipartStream\MultipartStreamBuilder;
+use JsonException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\StreamInterface;
+use SensitiveParameter;
+use stdClass;
+use Stringable;
+use Traversable;
+use UnitEnum;
 
 /**
  * @internal
@@ -185,30 +194,37 @@ class Payload
             if ($this->contentType === ContentType::MULTIPART) {
                 $streamBuilder = new MultipartStreamBuilder($psr17Factory);
 
-                /** @var array<string, StreamInterface|resource|string|int|float|bool|array<int, string>> $parameters */
+                /** @var array<string, Upload|StreamInterface|resource|string|int|float|bool|array<int, Upload|string>|null> $parameters */
                 $parameters = $this->parameters;
 
                 foreach ($parameters as $key => $value) {
+                    // a form has no null: a field left null is left out, as the API reads an optional one not sent
+                    if ($value === null) {
+                        continue;
+                    }
+
                     if (is_int($value) || is_float($value) || is_bool($value)) {
                         $value = (string) $value;
                     }
 
-                    if (is_array($value)) {
-                        foreach ($value as $nestedValue) {
-                            $streamBuilder->addResource($key.'[]', $nestedValue);
+                    // a list goes as `key[]` parts, one an upload each when it holds files (a skill's, with their paths)
+                    $name = is_array($value) ? $key.'[]' : $key;
+
+                    foreach (is_array($value) ? $value : [$value] as $part) {
+                        // an upload goes with its own headers only: addResource() would guess a type from the stream's path
+                        if ($part instanceof Upload) {
+                            $streamBuilder->addData($part->stream, $part->headers($name));
+                        } else {
+                            $streamBuilder->addResource($name, $part);
                         }
-
-                        continue;
                     }
-
-                    $streamBuilder->addResource($key, $value);
                 }
 
                 $body = $streamBuilder->build();
 
                 $headers = $headers->withContentType($this->contentType, '; boundary='.$streamBuilder->getBoundary());
             } else {
-                $body = $psr17Factory->createStream(json_encode($this->parameters, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+                $body = $psr17Factory->createStream(self::json($this->parameters));
             }
         }
 
@@ -230,9 +246,71 @@ class Payload
     }
 
     /**
-     * Builds the query string, sending a top-level list (an array with int keys, gaps included, as `array_filter()`
-     * leaves them) as `key[]=` once per value: the API ignores the indexed `key[0]=` that `http_build_query()` writes
-     * for one. Other values keep `http_build_query()`'s form.
+     * The parameters with each collection, at any depth, as the array it holds, and each object with public properties
+     * as the map it is. A walk over pages does this first, since some collections can be read only once.
+     *
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, mixed>  $parameters
+     * @return array<TKey, mixed>
+     */
+    public static function withArrays(array $parameters): array
+    {
+        return array_map(self::plain(...), $parameters);
+    }
+
+    /**
+     * @param  array<int, true>  $inside  the objects this value was found in, by their IDs
+     */
+    private static function plain(mixed $value, array $inside = []): mixed
+    {
+        if (is_object($value)) {
+            $items = match (true) {
+                $value instanceof Traversable => self::collected($value),
+                // these have a text or a value of their own, which `queryValue()` gives
+                $value instanceof DateTimeInterface, $value instanceof UnitEnum, $value instanceof Stringable => null,
+                default => get_object_vars($value),
+            };
+
+            if ($items === null || ($items === [] && ! $value instanceof Traversable && ! $value instanceof stdClass)) {
+                return $value;
+            }
+
+            $id = spl_object_id($value);
+
+            // an object that holds itself is left out, as `http_build_query()` leaves it
+            if (isset($inside[$id])) {
+                return null;
+            }
+
+            [$value, $inside] = [$items, $inside + [$id => true]];
+        }
+
+        return is_array($value) ? array_map(fn (mixed $item): mixed => self::plain($item, $inside), $value) : $value;
+    }
+
+    /**
+     * What a collection holds, under its own keys; one that repeats a number (two generators joined by `yield from`
+     * count alike) goes on after the last.
+     *
+     * @param  Traversable<mixed, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    private static function collected(Traversable $values): array
+    {
+        $items = [];
+
+        foreach ($values as $key => $value) {
+            is_string($key) || (is_int($key) && ! array_key_exists($key, $items)) ? $items[$key] = $value : $items[] = $value;
+        }
+
+        return $items;
+    }
+
+    /**
+     * Builds the query string, sending a list as `key[]=` once per value, at any depth
+     * (`tags[claude_project][cost_code][]=CC4410`): the API ignores the indexed `key[0]=` that `http_build_query()`
+     * writes for one. A top-level list may carry the API reference's name for it, `roles[]`.
      *
      * @param  array<array-key, mixed>  $parameters
      */
@@ -240,19 +318,59 @@ class Payload
     {
         $pairs = [];
 
-        foreach ($parameters as $key => $value) {
-            if (is_array($value) && array_filter(array_keys($value), is_string(...)) === []) {
-                foreach ($value as $item) {
-                    $pairs[] = http_build_query([$key.'[]' => $item]);
-                }
-
-                continue;
-            }
-
-            $pairs[] = http_build_query([$key => $value]);
+        foreach (self::withArrays($parameters) as $key => $value) {
+            array_push($pairs, ...self::queryPairs((string) $key, $value));
         }
 
         return implode('&', array_filter($pairs, fn (string $pair): bool => $pair !== ''));
+    }
+
+    /**
+     * A parameter's `name=value` pairs. An array is a list when its keys count up from 0, or when they're numbers with
+     * gaps, as `array_filter()` leaves them; inside another array, only when no value of such a one is an array itself (a
+     * tag's key can be a number: `2026`). A list of maps in there keeps its indexes, which hold each map's fields together.
+     *
+     * @return list<string>
+     */
+    private static function queryPairs(string $name, mixed $value, bool $nested = false): array
+    {
+        if (! is_array($value)) {
+            return [http_build_query([$name => self::queryValue($name, $value)])];
+        }
+
+        $holdsArrays = array_filter($value, is_array(...)) !== [];
+        $isList = array_is_list($value) || (! ($nested && $holdsArrays) && array_filter(array_keys($value), is_string(...)) === []);
+        $listName = ! $nested && str_ends_with($name, '[]') ? $name : $name.'[]';
+        $pairs = [];
+
+        foreach ($value as $key => $item) {
+            array_push($pairs, ...self::queryPairs($isList && ! ($nested && $holdsArrays) ? $listName : "{$name}[{$key}]", $item, true));
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * A value as the query takes it: a boolean as `true` or `false` (`include_archived=false`), as the official SDKs
+     * send it, where `http_build_query()` writes `1` or `0`; a date in RFC 3339, with its fraction of a second when it
+     * has one, an enum's value and a `Stringable`'s text. PHP leaves any other object without public properties out of a
+     * query, and a list whose filter went missing answers with everything, so such an object throws.
+     */
+    private static function queryValue(string $name, mixed $value): mixed
+    {
+        $value = match (true) {
+            is_bool($value) => $value ? 'true' : 'false',
+            $value instanceof DateTimeInterface => $value->format((int) $value->format('u') === 0 ? DATE_RFC3339 : 'Y-m-d\TH:i:s.uP'),
+            $value instanceof BackedEnum => $value->value,
+            $value instanceof Stringable => (string) $value,
+            default => $value,
+        };
+
+        if (is_object($value) && ($value instanceof UnitEnum || http_build_query([$name => $value]) === '')) {
+            throw new InvalidArgumentException("The query parameter [{$name}] can't be sent as a ".get_debug_type($value).': pass its text or number.');
+        }
+
+        return $value;
     }
 
     /**
@@ -308,5 +426,47 @@ class Payload
     private static function dedupeBetas(array $betas): array
     {
         return array_values(array_unique($betas));
+    }
+
+    /**
+     * A request's parameters as a JSON object: no parameters is an empty one, since the API refuses a body that is a list
+     * ("got list"). A float in `messages` stays one (`1.0`, never `1`), so a tool input goes back as Claude wrote it;
+     * anywhere else a whole one goes out as an integer, which is all the API takes for `max_tokens` (PHP's `ceil()` gives
+     * a float).
+     *
+     * @param  array<array-key, mixed>  $parameters
+     *
+     * @throws JsonException
+     */
+    public static function json(#[SensitiveParameter] array $parameters): string
+    {
+        if ($parameters === []) {
+            return '{}';
+        }
+
+        if (! isset($parameters['messages'])) {
+            return self::encode($parameters);
+        }
+
+        $fields = [];
+
+        foreach ($parameters as $name => $value) {
+            $fields[] = self::encode((string) $name).':'.self::encode($value, $name === 'messages' ? JSON_PRESERVE_ZERO_FRACTION : 0);
+        }
+
+        return '{'.implode(',', $fields).'}';
+    }
+
+    /**
+     * A value as JSON. The exception is made here, since `json_encode()`'s own has the value among its trace's arguments,
+     * and a body can hold a credential (a repository's token, an MCP server's).
+     *
+     * @throws JsonException
+     */
+    private static function encode(#[SensitiveParameter] mixed $value, int $flags = 0): string
+    {
+        $json = json_encode($value, $flags | JSON_UNESCAPED_UNICODE);
+
+        return $json === false ? throw new JsonException(json_last_error_msg(), json_last_error()) : $json;
     }
 }

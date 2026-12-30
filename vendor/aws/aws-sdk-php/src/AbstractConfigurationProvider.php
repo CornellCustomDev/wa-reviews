@@ -130,9 +130,7 @@ abstract class AbstractConfigurationProvider
             }
 
             // Create the initial promise that will be used as the cached value
-            if (null === $result) {
-                $result = $provider();
-            }
+            $result ??= $provider();
 
             // Return config and set flag that provider is already set
             return $result
@@ -146,7 +144,6 @@ abstract class AbstractConfigurationProvider
     /**
      * Reject promise with standardized exception.
      *
-     * @param $msg
      * @return Promise\RejectedPromise
      */
     protected static function reject($msg)

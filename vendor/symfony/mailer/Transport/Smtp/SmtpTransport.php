@@ -23,6 +23,7 @@ use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\AbstractStream;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
+use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\RawMessage;
 
 /**
@@ -148,7 +149,8 @@ class SmtpTransport extends AbstractTransport
                     try {
                         $this->executeCommand("RSET\r\n", [250]);
                     } catch (TransportExceptionInterface) {
-                        // ignore this exception as it probably means that the server error was final
+                        // The next message must start a new transaction on a clean connection.
+                        $this->stop();
                     }
                 } else {
                     // A 421 means the server is closing the channel, and any other
@@ -217,20 +219,19 @@ class SmtpTransport extends AbstractTransport
             }
 
             $envelope = $message->getEnvelope();
+            $recipients = \array_map(static fn (Address $recipient) => $recipient->getEncodedAddress(), $envelope->getRecipients());
             $this->doMailFromCommand($envelope->getSender()->getEncodedAddress(), $envelope->anyAddressHasUnicodeLocalpart());
-            foreach ($envelope->getRecipients() as $recipient) {
-                $this->doRcptToCommand($recipient->getEncodedAddress());
+            foreach ($recipients as $recipient) {
+                $this->doRcptToCommand($recipient);
             }
 
             $this->executeCommand("DATA\r\n", [354]);
             try {
-                foreach (AbstractStream::replace("\r\n.", "\r\n..", $message->toIterable()) as $chunk) {
+                foreach (self::encodeData($message->toIterable()) as $chunk) {
                     $this->stream->write($chunk, false);
                 }
                 $this->stream->flush();
-            } catch (TransportExceptionInterface $e) {
-                throw $e;
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $this->stream->terminate();
                 $this->started = false;
                 $this->getLogger()->debug(\sprintf('Email transport "%s" stopped', __CLASS__));
@@ -367,10 +368,48 @@ class SmtpTransport extends AbstractTransport
         $response = '';
         do {
             $line = $this->stream->readLine();
+            if ('' === $line && '' !== $response) {
+                throw new TransportException('Incomplete multiline SMTP response.');
+            }
             $response .= $line;
-        } while ($line && isset($line[3]) && ' ' !== $line[3]);
+        } while ($line && isset($line[3]) && '' !== trim($line[3]));
 
         return $response;
+    }
+
+    private static function encodeData(iterable $chunks): \Generator
+    {
+        $atLineStart = true;
+        $carry = '';
+
+        foreach ($chunks as $chunk) {
+            $chunk = $carry.$chunk;
+            $carry = '';
+
+            if ("\r" === substr($chunk, -1)) {
+                $carry = "\r";
+                $chunk = substr($chunk, 0, -1);
+            }
+
+            if ('' === $chunk) {
+                continue;
+            }
+
+            $chunk = str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $chunk));
+            $chunk = str_replace("\r\n.", "\r\n..", $chunk);
+
+            if ($atLineStart && '.' === $chunk[0]) {
+                $chunk = '.'.$chunk;
+            }
+
+            $atLineStart = "\n" === substr($chunk, -1);
+
+            yield $chunk;
+        }
+
+        if ('' !== $carry) {
+            yield "\r\n";
+        }
     }
 
     private function checkRestartThreshold(): void
@@ -381,7 +420,7 @@ class SmtpTransport extends AbstractTransport
         }
 
         ++$this->restartCounter;
-        if ($this->restartCounter < $this->restartThreshold) {
+        if (0 >= $this->restartThreshold || $this->restartCounter < $this->restartThreshold) {
             return;
         }
 
@@ -391,7 +430,6 @@ class SmtpTransport extends AbstractTransport
 
             sleep($sleep);
         }
-        $this->start();
         $this->restartCounter = 0;
     }
 

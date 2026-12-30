@@ -36,8 +36,19 @@ use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 use ReflectionMethod;
 
+use function count;
+use function func_get_args;
+use function gettype;
 use function Illuminate\Support\defer;
 use function Illuminate\Support\enum_value;
+use function in_array;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_int;
+use function is_null;
+use function is_string;
+use function sprintf;
 
 /**
  * @mixin \Illuminate\Contracts\Cache\Store
@@ -228,7 +239,7 @@ class Repository implements ArrayAccess, CacheContract
      */
     public function pull($key, $default = null)
     {
-        return tap($this->get($key, $default), function () use ($key) {
+        return tap($this->get($key, $default), function () use ($key): void {
             $this->forget($key);
         });
     }
@@ -692,12 +703,8 @@ class Repository implements ArrayAccess, CacheContract
             return $value;
         }
 
-        $refresh = function () use ($key, $ttl, $callback, $lock, $created) {
-            $this->store->lock(
-                "illuminate:cache:flexible:lock:{$this->itemKey($key)}",
-                $lock['seconds'] ?? 0,
-                $lock['owner'] ?? null,
-            )->get(function () use ($key, $callback, $created, $ttl) {
+        $refresh = function () use ($key, $ttl, $callback, $lock, $created): void {
+            $update = function () use ($key, $callback, $created, $ttl): void {
                 if ($created !== $this->get(self::FLEXIBLE_CREATED_KEY_PREFIX.$key)) {
                     return;
                 }
@@ -706,7 +713,19 @@ class Repository implements ArrayAccess, CacheContract
                     $key => value($callback),
                     self::FLEXIBLE_CREATED_KEY_PREFIX.$key => Carbon::now()->getTimestamp(),
                 ], $ttl[1]);
-            });
+            };
+
+            if (! $this->store instanceof LockProvider) {
+                $update();
+
+                return;
+            }
+
+            $this->store->lock(
+                "illuminate:cache:flexible:lock:{$this->itemKey($key)}",
+                $lock['seconds'] ?? 0,
+                $lock['owner'] ?? null,
+            )->get($update);
         };
 
         defer($refresh, "illuminate:cache:flexible:{$this->itemKey($key)}", $alwaysDefer);
@@ -780,7 +799,7 @@ class Repository implements ArrayAccess, CacheContract
 
         $this->event(new ForgettingKey($this->getName(), $key));
 
-        return tap($this->store->forget($this->itemKey($key)), function ($result) use ($key) {
+        return tap($this->store->forget($this->itemKey($key)), function ($result) use ($key): void {
             if ($result) {
                 $this->event(new KeyForgotten($this->getName(), $key));
             } else {
@@ -931,10 +950,6 @@ class Repository implements ArrayAccess, CacheContract
 
     /**
      * Handle a cache value that contains an incomplete class.
-     *
-     * @param  string  $key
-     * @param  mixed  $value
-     * @return mixed
      */
     protected function handleIncompleteClass(string $key, mixed $value): mixed
     {
@@ -1077,9 +1092,6 @@ class Repository implements ArrayAccess, CacheContract
 
     /**
      * Register a callback to be invoked when an unserializable class is encountered.
-     *
-     * @param  callable|null  $callback
-     * @return void
      */
     public static function handleUnserializableClassUsing(?callable $callback): void
     {
@@ -1145,8 +1157,6 @@ class Repository implements ArrayAccess, CacheContract
 
     /**
      * Clone cache repository instance.
-     *
-     * @return void
      */
     public function __clone()
     {

@@ -91,7 +91,7 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
     const CRYPTO_VERSION = '3.0';
 
     private S3Client $client;
-    private ?string $instructionFileSuffix;
+    private readonly ?string $instructionFileSuffix;
     private int $legacyWarningCount;
 
     /**
@@ -170,13 +170,13 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
      * - @CommitmentPolicy: (string) Must be set to 'FORBID_ENCRYPT_ALLOW_DECRYPT',
      *         'REQUIRE_ENCRYPT_ALLOW_DECRYPT', or 'REQUIRE_ENCRYPT_REQUIRE_DECRYPT'.
      *      - 'FORBID_ENCRYPT_ALLOW_DECRYPT' indicates that the client is configured
-     *         to write messages without key commitment and read messages encrypted 
+     *         to write messages without key commitment and read messages encrypted
      *         with key commitment or without key commitment.
      *      - 'REQUIRE_ENCRYPT_ALLOW_DECRYPT' indicates that the client is configured
-     *         to write messages with key commitment and read messages encrypted 
+     *         to write messages with key commitment and read messages encrypted
      *         with key commitment or without key commitment.
      *      - 'REQUIRE_ENCRYPT_REQUIRE_DECRYPT' indicates that the client is configured
-     *         to write messages with key commitment and read messages encrypted 
+     *         to write messages with key commitment and read messages encrypted
      *         with key commitment.
      * - @CipherOptions: (array) Cipher options for encrypting data. Only the
      *   Cipher option is required. Accepts the following:
@@ -202,8 +202,6 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
      *   to default.
      * - @InstructionFileSuffix: (string|null) Suffix used when writing to an
      *   instruction file if using an InstructionFileMetadataHandler.
-     *
-     * @return PromiseInterface
      *
      * @throws \InvalidArgumentException Thrown when arguments above are not
      *                                   passed or are passed incorrectly.
@@ -282,9 +280,7 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
             )->then(
                 function ($putObjectContents) use ($strategy, $envelope) {
                     list($bodyStream, $args) = $putObjectContents;
-                    if ($strategy === null) {
-                        $strategy = self::getDefaultStrategy();
-                    }
+                    $strategy ??= self::getDefaultStrategy();
                     //= ../specification/s3-encryption/data-format/metadata-strategy.md#object-metadata
                     //# By default, the S3EC MUST store content metadata in the S3 Object Metadata.
                     $updatedArgs = $strategy->save($envelope, $args);
@@ -303,7 +299,7 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
 
     private static function getContentShaDecorator(&$args): \Closure
     {
-        return function ($hash) use (&$args) {
+        return function ($hash) use (&$args): void {
             $args['ContentSHA256'] = bin2hex($hash);
         };
     }
@@ -385,13 +381,13 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
      * - @CommitmentPolicy: (string) Must be set to 'FORBID_ENCRYPT_ALLOW_DECRYPT',
      *         'REQUIRE_ENCRYPT_ALLOW_DECRYPT', or 'REQUIRE_ENCRYPT_REQUIRE_DECRYPT'.
      *      - 'FORBID_ENCRYPT_ALLOW_DECRYPT' indicates that the client is configured
-     *         to write messages without key commitment and read messages encrypted 
+     *         to write messages without key commitment and read messages encrypted
      *         with key commitment or without key commitment.
      *      - 'REQUIRE_ENCRYPT_ALLOW_DECRYPT' indicates that the client is configured
-     *         to write messages with key commitment and read messages encrypted 
+     *         to write messages with key commitment and read messages encrypted
      *         with key commitment or without key commitment.
      *      - 'REQUIRE_ENCRYPT_REQUIRE_DECRYPT' indicates that the client is configured
-     *         to write messages with key commitment and read messages encrypted 
+     *         to write messages with key commitment and read messages encrypted
      *         with key commitment.
      * - @SecurityProfile: (string) Must be set to 'V3' or 'V3_AND_LEGACY'.
      *      - 'V3' indicates that only objects encrypted with S3EncryptionClientV3
@@ -421,8 +417,6 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
      *   KMS materials for any KMS key ID, instead of needing the KMS key ID to
      *   be specified and provided to the decrypt operation. Ignored for non-KMS
      *   materials providers. Defaults to false.
-     *
-     * @return PromiseInterface
      *
      * @throws \InvalidArgumentException Thrown when required arguments are not
      *                                   passed or are passed incorrectly.
@@ -485,12 +479,10 @@ class S3EncryptionClientV3 extends AbstractCryptoClientV3
                     $keyCommitmentPolicy,
                     $args
                 ) {
-                    if ($strategy === null) {
-                        $strategy = $this->determineGetObjectStrategy(
-                            $result,
-                            $instructionFileSuffix
-                        );
-                    }
+                    $strategy ??= $this->determineGetObjectStrategy(
+                        $result,
+                        $instructionFileSuffix
+                    );
 
                     $envelope = $strategy->load($args + [
                         'Metadata' => $result['Metadata']

@@ -98,7 +98,11 @@ final class QueryParameterValueResolver implements ValueResolverInterface
         $value = filter_var($value, $attribute->filter ?? $filter, $options);
 
         if (null !== $enumType && null !== $value) {
-            $enumFrom = static function ($value) use ($type) {
+            $enumFrom = static function ($value) use ($type, $enumType) {
+                if ('int' === $enumType && \is_string($value)) {
+                    $value = filter_var($value, \FILTER_VALIDATE_INT, \FILTER_NULL_ON_FAILURE);
+                }
+
                 if (!\is_string($value) && !\is_int($value)) {
                     return null;
                 }
@@ -110,7 +114,7 @@ final class QueryParameterValueResolver implements ValueResolverInterface
                 }
             };
 
-            $value = \is_array($value) ? array_map($enumFrom, $value) : $enumFrom($value);
+            $value = \is_array($value) ? \array_map($enumFrom, $value) : $enumFrom($value);
         }
 
         if (null !== $uidType && null !== $value) {
@@ -126,7 +130,7 @@ final class QueryParameterValueResolver implements ValueResolverInterface
                 }
             };
 
-            $value = \is_array($value) ? array_map($uidFrom, $value) : $uidFrom($value);
+            $value = \is_array($value) ? \array_map($uidFrom, $value) : $uidFrom($value);
         }
 
         if (null === $value && !($attribute->flags & \FILTER_NULL_ON_FAILURE)) {

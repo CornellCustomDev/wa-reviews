@@ -20,7 +20,10 @@ A community-maintained PHP SDK for the [Anthropic API](https://platform.claude.c
 - Usage
   - [Messages](https://mozex.dev/docs/anthropic-php/v1/usage/messages)
   - [Streaming](https://mozex.dev/docs/anthropic-php/v1/usage/streaming)
+  - [Message Threads](https://mozex.dev/docs/anthropic-php/v1/usage/threads)
+  - [Resumable Messages](https://mozex.dev/docs/anthropic-php/v1/usage/resumption)
   - [Tool Use](https://mozex.dev/docs/anthropic-php/v1/usage/tool-use)
+  - [Async Tools](https://mozex.dev/docs/anthropic-php/v1/usage/async-tools)
   - [Structured Output](https://mozex.dev/docs/anthropic-php/v1/usage/structured-output)
   - [Thinking](https://mozex.dev/docs/anthropic-php/v1/usage/thinking)
   - [Server Tools](https://mozex.dev/docs/anthropic-php/v1/usage/server-tools)
@@ -29,19 +32,28 @@ A community-maintained PHP SDK for the [Anthropic API](https://platform.claude.c
   - [Models](https://mozex.dev/docs/anthropic-php/v1/usage/models)
   - [Batches](https://mozex.dev/docs/anthropic-php/v1/usage/batches)
   - [Files](https://mozex.dev/docs/anthropic-php/v1/usage/files)
+  - [Skills](https://mozex.dev/docs/anthropic-php/v1/usage/skills)
+  - [User Profiles](https://mozex.dev/docs/anthropic-php/v1/usage/user-profiles)
+  - [Managed Agents](https://mozex.dev/docs/anthropic-php/v1/usage/managed-agents)
+  - [Webhooks](https://mozex.dev/docs/anthropic-php/v1/usage/webhooks)
   - [Completions](https://mozex.dev/docs/anthropic-php/v1/usage/completions)
   - [Raw Requests](https://mozex.dev/docs/anthropic-php/v1/usage/raw-requests)
+  - [Admin API](https://mozex.dev/docs/anthropic-php/v1/usage/organization)
 - Reference
   - [Configuration](https://mozex.dev/docs/anthropic-php/v1/reference/configuration)
   - [Error Handling](https://mozex.dev/docs/anthropic-php/v1/reference/error-handling)
   - [Meta Information](https://mozex.dev/docs/anthropic-php/v1/reference/meta-information)
   - [Testing](https://mozex.dev/docs/anthropic-php/v1/reference/testing)
+  - [Cloud Platforms](https://mozex.dev/docs/anthropic-php/v1/reference/platforms)
+  - [Credentials](https://mozex.dev/docs/anthropic-php/v1/reference/credentials)
 
 ## Support This Project
 
 I maintain this package along with [several other open-source PHP packages](https://mozex.dev/docs) used by thousands of developers every day.
 
-If my packages save you time or help your business, consider [**sponsoring my work on GitHub Sponsors**](https://github.com/sponsors/mozex). Your support lets me keep these packages updated, respond to issues quickly, and ship new features.
+If my packages save you time or help your business, consider supporting my work. Your support lets me keep these packages updated, respond to issues quickly, and ship new features.
+
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/mozex) [![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/mozex)
 
 Business sponsors get logo placement in package READMEs. [**See sponsorship tiers →**](https://github.com/sponsors/mozex)
 
@@ -62,7 +74,7 @@ $client = new ClientFake([
 $response = $client->messages()->create([...]);
 
 $client->assertSent(Messages::class, function (string $method, array $parameters): bool {
-    return $parameters['model'] === 'claude-sonnet-5-5';
+    return $parameters['model'] === 'claude-sonnet-5-6';
 });
 ```
 
@@ -92,14 +104,18 @@ Create a client, send a message, read the response:
 $client = Anthropic::client('your-api-key');
 
 $response = $client->messages()->create([
-    'model' => 'claude-sonnet-5-5',
+    'model' => 'claude-sonnet-5-6',
     'max_tokens' => 1024,
     'messages' => [
         ['role' => 'user', 'content' => 'Hello!'],
     ],
 ]);
 
-echo $response->content[0]->text; // Hello! How can I assist you today?
+foreach ($response->content as $block) {
+    if ($block->type === 'text') {
+        echo $block->text; // Hello! How can I assist you today?
+    }
+}
 ```
 
 ### Streaming
@@ -108,7 +124,7 @@ Print text as it arrives:
 
 ```php
 $stream = $client->messages()->createStreamed([
-    'model' => 'claude-sonnet-5-5',
+    'model' => 'claude-sonnet-5-6',
     'max_tokens' => 1024,
     'messages' => [
         ['role' => 'user', 'content' => 'Tell me a short story.'],
@@ -128,7 +144,7 @@ Give Claude tools to call, execute them in your code, send results back:
 
 ```php
 $response = $client->messages()->create([
-    'model' => 'claude-sonnet-5-5',
+    'model' => 'claude-sonnet-5-6',
     'max_tokens' => 1024,
     'tools' => [
         [
@@ -158,7 +174,7 @@ Let Claude reason through complex problems before answering:
 
 ```php
 $response = $client->messages()->create([
-    'model' => 'claude-opus-5-5',
+    'model' => 'claude-opus-5-6',
     'max_tokens' => 16000,
     'thinking' => ['type' => 'adaptive', 'display' => 'summarized'],
     'messages' => [

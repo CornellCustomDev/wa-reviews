@@ -48,9 +48,6 @@ use Psr\Http\Message\RequestInterface;
  */
 class ClientResolver
 {
-    /** @var array */
-    private $argDefinitions;
-
     /**
      * When using this option as default please make sure that, your config
      * has at least one data type defined in `valid` otherwise it will be
@@ -400,9 +397,9 @@ class ClientResolver
     /**
      * @param array $argDefinitions Client arguments.
      */
-    public function __construct(array $argDefinitions)
-    {
-        $this->argDefinitions = $argDefinitions;
+    public function __construct(
+        private array $argDefinitions,
+    ) {
     }
 
     /**
@@ -607,9 +604,7 @@ class ClientResolver
                 $args['s3_us_east_1_regional_endpoint'] = ['mode' => $config->getS3UsEast1RegionalEndpoints()];
             }
 
-            if (!isset($args['http'])) {
-                $args['http'] = [];
-            }
+            $args['http'] ??= [];
             if (
                 !isset($args['http']['connect_timeout'])
                 && !is_null($config->getConnectTimeoutInMillis())
@@ -1057,7 +1052,7 @@ class ClientResolver
             if (!is_array($inputUserAgent)) {
                 $inputUserAgent = [$inputUserAgent];
             }
-            $inputUserAgent = array_map('strval', $inputUserAgent);
+            $inputUserAgent = array_map(strval(...), $inputUserAgent);
             $userAgent = array_merge($userAgent, $inputUserAgent);
         }
 
@@ -1213,9 +1208,7 @@ class ClientResolver
                 'region' => $args['region'],
             ]);
 
-        return isset($args['__partition_result']['signatureVersion'])
-            ? $args['__partition_result']['signatureVersion']
-            : $args['api']->getSignatureVersion();
+        return $args['__partition_result']['signatureVersion'] ?? $args['api']->getSignatureVersion();
     }
 
     public static function _default_signing_name(array &$args)
@@ -1355,10 +1348,6 @@ EOT;
     /**
      * Resolves a value from env or config.
      *
-     * @param $key
-     * @param $expectedType
-     * @param $args
-     *
      * @return mixed|string
      */
     private static function _resolve_from_env_ini(
@@ -1384,7 +1373,6 @@ EOT;
     /**
      * Extracts client options for the endpoint provider to its own array
      *
-     * @param array $args
      * @return array
      */
     private static function getEndpointProviderOptions(array $args)
@@ -1414,7 +1402,6 @@ EOT;
     /**
      * Validates a region to be used for endpoint construction
      *
-     * @param $region
      * @return bool
      */
     private static function isValidRegion($region)

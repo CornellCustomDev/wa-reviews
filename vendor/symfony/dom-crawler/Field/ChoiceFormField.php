@@ -145,12 +145,8 @@ class ChoiceFormField extends FormField
                 $this->value = $value;
                 $this->selectedOptions = [];
                 foreach ($value as $key => $v) {
-                    foreach ($this->options as $i => $option) {
-                        if ($option['value'] == $v && !\in_array($i, $this->selectedOptions, true)) {
-                            $this->selectedOptions[$key] = $i;
-
-                            break;
-                        }
+                    if (null !== $i = $this->findOption($v, $this->selectedOptions)) {
+                        $this->selectedOptions[$key] = $i;
                     }
                 }
             } else {
@@ -159,14 +155,7 @@ class ChoiceFormField extends FormField
                 if ('radio' === $this->type) {
                     $this->checkRadio($this->value);
                 } elseif ('select' === $this->type) {
-                    $this->selectedOption = null;
-                    foreach ($this->options as $i => $option) {
-                        if ($option['value'] == $this->value) {
-                            $this->selectedOption = $i;
-
-                            break;
-                        }
-                    }
+                    $this->selectedOption = $this->findOption($this->value);
                 }
             }
         }
@@ -274,11 +263,13 @@ class ChoiceFormField extends FormField
             if ($this->node->hasAttribute('multiple')) {
                 $this->multiple = true;
                 $this->value = [];
-                $this->name = str_replace('[]', '', $this->name);
+                if (str_ends_with($this->name, '[]')) {
+                    $this->name = substr($this->name, 0, -2);
+                }
             }
 
             $found = false;
-            foreach ($this->xpath->query('descendant::option', $this->node) as $option) {
+            foreach ($this->xpath->query('descendant::option', $this->node, false) as $option) {
                 $optionValue = $this->buildOptionValue($option);
                 $this->options[] = $optionValue;
 
@@ -327,7 +318,7 @@ class ChoiceFormField extends FormField
         if ('option' === $node->nodeName && !$node->hasAttribute('value')) {
             $text = '';
             $xpath = $node->ownerDocument === $this->node->ownerDocument ? $this->xpath : new \DOMXPath($node->ownerDocument);
-            foreach ($xpath->query('descendant::text()[not(ancestor::*[local-name()="script" and (namespace-uri()="" or namespace-uri()="http://www.w3.org/1999/xhtml" or namespace-uri()="http://www.w3.org/2000/svg")])]', $node) as $textNode) {
+            foreach ($xpath->query('descendant::text()[not(ancestor::*[local-name()="script" and (namespace-uri()="" or namespace-uri()="http://www.w3.org/1999/xhtml" or namespace-uri()="http://www.w3.org/2000/svg")])]', $node, false) as $textNode) {
                 $text .= $textNode->nodeValue;
             }
         }
@@ -390,15 +381,33 @@ class ChoiceFormField extends FormField
         return $this;
     }
 
+    private function findOption(string $value, array $selected = []): ?int
+    {
+        $fallback = null;
+        foreach ($this->options as $i => $option) {
+            if ($option['value'] != $value || \in_array($i, $selected, true)) {
+                continue;
+            }
+
+            if ($option['value'] === $value) {
+                return $i;
+            }
+
+            $fallback ??= $i;
+        }
+
+        return $fallback;
+    }
+
     /**
      * Checks the first enabled radio with the given value, or the first one with that value if all are disabled.
      */
     private function checkRadio(string $value): void
     {
-        $this->checkedRadio = null;
+        $this->checkedRadio = $fallback = null;
 
         foreach ($this->options as $i => $option) {
-            if ($option['value'] == $value) {
+            if ($option['value'] === $value) {
                 $this->checkedRadio ??= $i;
 
                 if (!$option['disabled']) {
@@ -406,7 +415,11 @@ class ChoiceFormField extends FormField
 
                     return;
                 }
+            } elseif ($option['value'] == $value && (null === $fallback || $this->options[$fallback]['disabled'])) {
+                $fallback = $i;
             }
         }
+
+        $this->checkedRadio ??= $fallback;
     }
 }

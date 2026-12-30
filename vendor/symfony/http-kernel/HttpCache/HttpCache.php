@@ -17,7 +17,9 @@
 
 namespace Symfony\Component\HttpKernel\HttpCache;
 
+use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
+use Symfony\Component\HttpFoundation\HeaderBag;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -211,6 +213,12 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
             $response = $this->invalidate($request, $catch);
         } elseif ($request->headers->has('expect') || !$request->isMethodCacheable()) {
             $response = $this->pass($request, $catch);
+        } elseif ('QUERY' === $request->getMethod() && !$this->store instanceof Store) {
+            // the body must be part of the cache key, and StoreInterface doesn't require it from other stores
+            $response = $this->pass($request, $catch);
+        } elseif ('QUERY' === $request->getMethod() && '' === $request->getContent() && ($request->request->count() || $request->files->count())) {
+            // PHP parsed the body, like a multipart/form-data one, and left no raw content to build the cache key from
+            $response = $this->pass($request, $catch);
         } elseif ($this->options['allow_reload'] && $request->isNoCache()) {
             /*
                 If allow_reload is configured and the client requests "Cache-Control: no-cache",
@@ -301,10 +309,23 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
             try {
                 $this->store->invalidate($request);
 
-                // As per the RFC, invalidate Location and Content-Location URLs if present
+                $server = $request->server->all();
+
+                // Request::create() derives headers from $server, so headers set on the request must be copied there
+                foreach ($request->headers->all() as $key => $value) {
+                    $key = strtoupper(str_replace('-', '_', $key));
+
+                    if (\in_array($key, ['CONTENT_TYPE', 'CONTENT_LENGTH', 'CONTENT_MD5'], true)) {
+                        $server[$key] = implode(', ', $value);
+                    } else {
+                        $server['HTTP_'.$key] = implode(', ', $value);
+                    }
+                }
+
+                // As per the RFC, invalidate Location and Content-Location URLs if present and of the same origin
                 foreach (['Location', 'Content-Location'] as $header) {
-                    if ($uri = $response->headers->get($header)) {
-                        $subRequest = Request::create($uri, 'get', [], [], [], $request->server->all());
+                    if (($uri = $response->headers->get($header)) && $this->isSameOrigin($request, $uri)) {
+                        $subRequest = Request::create($uri, 'get', [], [], [], $server);
 
                         $this->store->invalidate($subRequest);
                     }
@@ -343,7 +364,9 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
         } catch (\Exception $e) {
             $this->record($request, 'lookup-failed');
 
-            if ($this->options['debug']) {
+            // Request throws on an invalid host or conflicting forwarded headers only once,
+            // so passing the request on would hide the error from the application
+            if ($this->options['debug'] || $e instanceof RequestExceptionInterface) {
                 throw $e;
             }
 
@@ -395,30 +418,25 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
             $subRequest->setMethod('GET');
         }
 
+        // Send our cached validators only: a 304 for the ones of the client
+        // would not tell whether the cache entry is still valid
+        $subRequest->headers->remove('If-Modified-Since');
+        $subRequest->headers->remove('If-None-Match');
+
         // add our cached last-modified validator
         if ($entry->headers->has('Last-Modified')) {
             $subRequest->headers->set('If-Modified-Since', $entry->headers->get('Last-Modified'));
         }
 
-        // Add our cached etag validator to the environment.
-        // We keep the etags from the client to handle the case when the client
-        // has a different private valid entry which is not cached here.
-        $cachedEtags = $entry->getEtag() ? [$entry->getEtag()] : [];
-        $requestEtags = $request->getETags();
-        if ($etags = array_unique(array_merge($cachedEtags, $requestEtags))) {
-            $subRequest->headers->set('If-None-Match', implode(', ', $etags));
+        // add our cached etag validator
+        if ($entry->getEtag()) {
+            $subRequest->headers->set('If-None-Match', $entry->getEtag());
         }
 
         $response = $this->forward($subRequest, $catch, $entry);
 
         if (304 == $response->getStatusCode()) {
             $this->record($request, 'valid');
-
-            // return the response and not the cache entry if the response is valid but not cached
-            $etag = $response->getEtag();
-            if ($etag && \in_array($etag, $requestEtags, true) && !\in_array($etag, $cachedEtags, true)) {
-                return $response;
-            }
 
             $entry = clone $entry;
             $entry->headers->remove('Date');
@@ -427,6 +445,11 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
                 if ($response->headers->has($name)) {
                     $entry->headers->set($name, $response->headers->get($name));
                 }
+            }
+
+            // the cached body can still depend on the headers that the 304 doesn't list
+            if ($vary = array_udiff($response->getVary(), $entry->getVary(), 'strcasecmp')) {
+                $entry->setVary(implode(', ', $vary), false);
             }
 
             $response = $entry;
@@ -544,7 +567,11 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
 
         if ($this->isPrivateRequest($request) && !$response->headers->hasCacheControlDirective('public')) {
             $response->setPrivate();
-        } elseif ($this->options['default_ttl'] > 0 && null === $response->getTtl() && !$response->headers->getCacheControlDirective('must-revalidate')) {
+        } elseif ($this->options['default_ttl'] > 0 && null === $response->getTtl() && !$response->headers->getCacheControlDirective('must-revalidate') && !$this->isExplicitlyPrivate($response)
+            // RFC 9111, section 4.2.2: only explicitly public responses and the status codes of RFC 9110, section 15.1 may get a heuristic freshness
+            // A 304 freshens the stored response, so the status code of that response is the one that counts
+            && ($response->headers->hasCacheControlDirective('public') || \in_array(null !== $entry && 304 === $response->getStatusCode() ? $entry->getStatusCode() : $response->getStatusCode(), [200, 203, 204, 206, 300, 301, 308, 404, 405, 410, 414, 501], true))
+        ) {
             $response->setTtl($this->options['default_ttl']);
         }
 
@@ -708,6 +735,9 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
     {
         if ($this->surrogate?->needsParsing($response)) {
             $this->surrogate->process($request, $response);
+        } elseif (str_contains($response->headers->get('Surrogate-Control', ''), 'content=')) {
+            // the tags of another surrogate are only rendered for the requests that declare its capability
+            $response->setVary('Surrogate-Capability', false);
         }
     }
 
@@ -730,6 +760,15 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
         }
 
         return false;
+    }
+
+    /**
+     * Checks if the Response was marked as private, as opposed to the "private"
+     * directive that ResponseHeaderBag adds when no other directive says so.
+     */
+    private function isExplicitlyPrivate(Response $response): bool
+    {
+        return \Closure::bind(fn (): bool => isset($this->cacheControl['private']), $response->headers, HeaderBag::class)();
     }
 
     /**
@@ -789,5 +828,20 @@ class HttpCache implements HttpKernelInterface, TerminableInterface
         }
 
         return $wait < 100;
+    }
+
+    /**
+     * RFC 9111, section 4.4: a URI of another origin than the request must not be invalidated.
+     */
+    private function isSameOrigin(Request $request, string $uri): bool
+    {
+        if (!\is_string($host = parse_url($uri, \PHP_URL_HOST))) {
+            return true;
+        }
+
+        $scheme = strtolower(parse_url($uri, \PHP_URL_SCHEME) ?? $request->getScheme());
+        $port = parse_url($uri, \PHP_URL_PORT) ?? ('https' === $scheme ? 443 : 80);
+
+        return strtolower($host) === $request->getHost() && $scheme === $request->getScheme() && $port === (int) $request->getPort();
     }
 }

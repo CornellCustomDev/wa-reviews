@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Anthropic\Responses\Messages;
 
 use Anthropic\Responses\Meta\MetaInformation;
+use Anthropic\Schema\EmptyObjects;
 use ArrayObject;
+use JsonException;
 
 /**
  * Folds a Messages stream's events into the message they add up to, as the API would have sent it whole: `message_start`
@@ -13,6 +15,9 @@ use ArrayObject;
  * when the block stops, a compaction's content), and `message_delta` sets the stop, the late fields and the cumulative
  * usage. Every stream's `finalMessage()` uses one. It takes events read any other way too, each as the API sent it,
  * decoded: the `data:` of an SSE event. An event's `toArray()` has another shape.
+ *
+ * With Resumable Messages, a block that stops with `incomplete: true` leaves `content` for `incomplete_content`, as the
+ * API sends it without streaming, and the block that starts next takes its index.
  *
  * Its content gains no key the events didn't carry, so it can be sent back. An event before `message_start`, a second
  * one, a block that skips an index, a delta for a block that hasn't started and an event of a type it doesn't know are
@@ -93,8 +98,8 @@ class MessageAccumulator
     }
 
     /**
-     * The message so far in the API's shape, null before `message_start`. A tool call's empty input is an `ArrayObject`,
-     * which encodes as `{}`, as the API wants it back.
+     * The message so far in the API's shape, null before `message_start`. A tool call's empty input, and an empty object
+     * inside one, is an `ArrayObject`, which encodes as `{}`, as the API wants it back.
      *
      * @return array<array-key, mixed>|null
      */
@@ -112,8 +117,8 @@ class MessageAccumulator
 
         if (is_array($message['content'] ?? null)) {
             $message['content'] = array_map(
-                fn (mixed $block): mixed => is_array($block) && in_array($block['type'] ?? null, ['tool_use', 'server_tool_use', 'mcp_tool_use'], true) && ($block['input'] ?? null) === []
-                    ? array_replace($block, ['input' => new ArrayObject])
+                fn (mixed $block): mixed => is_array($block) && in_array($block['type'] ?? null, EmptyObjects::CALLS, true) && isset($block['input'])
+                    ? array_replace($block, ['input' => $block['input'] === [] ? new ArrayObject : EmptyObjects::copy($block['input'])])
                     : $block,
                 $message['content'],
             );
@@ -171,6 +176,11 @@ class MessageAccumulator
         }
 
         $this->message['content'][] = $block;
+
+        // a block after a cut one (a fallback model's) means the response didn't stop inside the cut one
+        if (isset($this->message['incomplete_content'])) {
+            $this->message['incomplete_content'] = [];
+        }
 
         // A fallback mid-output: message_start named the model that declined, this block the one that answers.
         if (($block['type'] ?? null) === 'fallback' && is_array($block['to'] ?? null) && is_string($block['to']['model'] ?? null)) {
@@ -242,21 +252,18 @@ class MessageAccumulator
     }
 
     /**
-     * Only the keys the delta sends: a replayed compaction block with one more is refused.
+     * The summary comes in one delta, whole, or null when there is none, which the block then says too. Only the keys the
+     * delta sends: a replayed compaction block with one more is refused.
      *
      * @param  array<array-key, mixed>  $block
      * @param  array<array-key, mixed>  $delta
      */
     private static function compact(array &$block, array $delta): void
     {
-        if (is_string($delta['content'] ?? null)) {
-            self::append($block, 'content', $delta['content']);
-        } elseif (array_key_exists('content', $delta) && ! array_key_exists('content', $block)) {
-            $block['content'] = $delta['content'];
-        }
-
-        if (array_key_exists('encrypted_content', $delta)) {
-            $block['encrypted_content'] = $delta['encrypted_content'];
+        foreach (['content', 'encrypted_content'] as $key) {
+            if (array_key_exists($key, $delta)) {
+                $block[$key] = $delta[$key];
+            }
         }
     }
 
@@ -267,6 +274,12 @@ class MessageAccumulator
     {
         $index = $event['index'] ?? null;
 
+        if (($event['incomplete'] ?? null) === true) {
+            $this->cut($index);
+
+            return;
+        }
+
         if (! is_int($index) || ! isset($this->inputs[$index])) {
             return;
         }
@@ -275,6 +288,28 @@ class MessageAccumulator
         self::withInput($message, $index, $this->inputs[$index]);
         $this->message = $message;
         unset($this->inputs[$index]);
+    }
+
+    /**
+     * Moves the block the response stopped inside out of `content`, which holds whole blocks only, in the shape the API
+     * gives it without streaming; a type with no `incomplete_` form, such as `redacted_thinking`, is left out.
+     */
+    private function cut(mixed $index): void
+    {
+        $content = $this->message['content'] ?? null;
+        $block = is_array($content) && is_int($index) ? $content[$index] ?? null : null;
+
+        // only the last block can be the one that was cut
+        if (! is_array($content) || ! is_array($block) || $index !== count($content) - 1) {
+            return;
+        }
+
+        array_pop($content);
+        $json = $this->inputs[$index] ?? '';
+        unset($this->inputs[$index]);
+
+        $this->message['content'] = $content;
+        $this->message['incomplete_content'] = CreateResponseIncompleteContent::ofCut($block, $json);
     }
 
     /**
@@ -320,9 +355,13 @@ class MessageAccumulator
      */
     private static function withInput(array &$message, int $index, string $json): void
     {
-        $input = json_decode($json, true);
+        try {
+            $input = EmptyObjects::decode($json);
+        } catch (JsonException) {
+            return;
+        }
 
-        if (is_array($input) && is_array($message['content'] ?? null) && is_array($message['content'][$index] ?? null)) {
+        if ((is_array($input) || $input instanceof ArrayObject) && is_array($message['content'] ?? null) && is_array($message['content'][$index] ?? null)) {
             $message['content'][$index]['input'] = $input;
         }
     }

@@ -8,6 +8,7 @@ use Aws\MultiRegionClient as BaseClient;
 use Aws\Exception\AwsException;
 use Aws\S3\Exception\PermanentRedirectException;
 use GuzzleHttp\Promise;
+use GuzzleHttp\Promise\Coroutine;
 
 /**
  * **Amazon Simple Storage Service** multi-region client.
@@ -101,7 +102,7 @@ use GuzzleHttp\Promise;
  *     CopySourceIfModifiedSince?: int|string|\DateTimeInterface,
  *     CopySourceIfNoneMatch?: string,
  *     CopySourceIfUnmodifiedSince?: int|string|\DateTimeInterface,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     GrantFullControl?: string,
  *     GrantRead?: string,
  *     GrantReadACP?: string,
@@ -152,7 +153,7 @@ use GuzzleHttp\Promise;
  *     CopySourceIfModifiedSince?: int|string|\DateTimeInterface,
  *     CopySourceIfNoneMatch?: string,
  *     CopySourceIfUnmodifiedSince?: int|string|\DateTimeInterface,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     GrantFullControl?: string,
  *     GrantRead?: string,
  *     GrantReadACP?: string,
@@ -285,7 +286,7 @@ use GuzzleHttp\Promise;
  *     ContentEncoding?: string,
  *     ContentLanguage?: string,
  *     ContentType?: string,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     GrantFullControl?: string,
  *     GrantRead?: string,
  *     GrantReadACP?: string,
@@ -323,7 +324,7 @@ use GuzzleHttp\Promise;
  *     ContentEncoding?: string,
  *     ContentLanguage?: string,
  *     ContentType?: string,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     GrantFullControl?: string,
  *     GrantRead?: string,
  *     GrantReadACP?: string,
@@ -1629,7 +1630,7 @@ use GuzzleHttp\Promise;
  *     ChecksumXXHASH64?: string,
  *     ChecksumXXHASH3?: string,
  *     ChecksumXXHASH128?: string,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     IfMatch?: string,
  *     IfNoneMatch?: string,
  *     GrantFullControl?: string,
@@ -1682,7 +1683,7 @@ use GuzzleHttp\Promise;
  *     ChecksumXXHASH64?: string,
  *     ChecksumXXHASH3?: string,
  *     ChecksumXXHASH128?: string,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     IfMatch?: string,
  *     IfNoneMatch?: string,
  *     GrantFullControl?: string,
@@ -2326,7 +2327,7 @@ use GuzzleHttp\Promise;
  *     ChecksumXXHASH128?: string,
  *     DeleteMarker?: bool,
  *     ETag?: string,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     Expiration?: string,
  *     LastModified?: int|string|\DateTimeInterface,
  *     MissingMeta?: int,
@@ -2376,7 +2377,7 @@ use GuzzleHttp\Promise;
  *     ChecksumXXHASH128?: string,
  *     DeleteMarker?: bool,
  *     ETag?: string,
- *     Expires?: string,
+ *     Expires?: int|string|\DateTimeInterface,
  *     Expiration?: string,
  *     LastModified?: int|string|\DateTimeInterface,
  *     MissingMeta?: int,
@@ -2440,8 +2441,8 @@ class S3MultiRegionClient extends BaseClient implements S3ClientInterface
     private function determineRegionMiddleware()
     {
         $clientRef = \WeakReference::create($this);
-        return static function (callable $handler) use ($clientRef) {
-            return static function (CommandInterface $command) use ($handler, $clientRef) {
+        return static function (callable $handler) use ($clientRef): \Closure {
+            return static function (CommandInterface $command) use ($handler, $clientRef): Coroutine {
                 $client = $clientRef->get();
                 $cacheKey = $client->getCacheKey($command['Bucket']);
                 if (

@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Anthropic;
 
+use Anthropic\Credentials\Credentials;
 use Anthropic\Exceptions\InvalidArgumentException;
+use Anthropic\Middleware\RefusalFallbackMiddleware;
+use Anthropic\Platforms\Platform;
 use Anthropic\Responses\Messages\CreateStreamedResponse;
 use Anthropic\Responses\Messages\StreamResponse;
+use Anthropic\Resumption\AutoResume;
+use Anthropic\Resumption\PausedTurn;
 use Anthropic\Transporters\HttpTransporter;
 use Anthropic\ValueObjects\ApiKey;
 use Anthropic\ValueObjects\Transporter\BaseUri;
@@ -15,6 +20,7 @@ use Anthropic\ValueObjects\Transporter\QueryParams;
 use Closure;
 use Exception;
 use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Exception\NetworkException;
 use Http\Discovery\Psr18ClientDiscovery;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
@@ -28,7 +34,7 @@ class Factory
     /**
      * The keys withConfig() takes.
      */
-    private const CONFIG_KEYS = ['api_key', 'auth_token', 'workspace_id', 'api_version', 'base_url', 'base_uri', 'betas', 'timeout', 'connect_timeout', 'max_retries', 'middleware', 'http_client', 'headers'];
+    private const CONFIG_KEYS = ['api_key', 'auth_token', 'workspace_id', 'api_version', 'base_url', 'base_uri', 'betas', 'timeout', 'connect_timeout', 'max_retries', 'max_resumes', 'middleware', 'http_client', 'headers'];
 
     /**
      * The API key for the requests.
@@ -53,6 +59,13 @@ class Factory
     private int|float|null $connectTimeout = null;
 
     private int $maxRetries = 0;
+
+    private ?AutoResume $autoResume = null;
+
+    /**
+     * Whether a middleware falls back on refusals itself, which can't be combined with resuming.
+     */
+    private bool $fallsBackOnRefusals = false;
 
     /**
      * @var list<Closure(RequestInterface, Closure(RequestInterface): ResponseInterface): ResponseInterface>
@@ -95,11 +108,21 @@ class Factory
     private ?Closure $streamCompletionHandler = null;
 
     /**
+     * The OAuth credentials the requests authenticate with, in place of a key or a token.
+     */
+    private ?Credentials $credentials = null;
+
+    /**
+     * The platform the requests go to, in place of Anthropic's own API.
+     */
+    private ?Platform $platform = null;
+
+    /**
      * Sets the API key for the requests.
      */
     public function withApiKey(#[SensitiveParameter] string $apiKey): self
     {
-        $this->apiKey = trim($apiKey);
+        $this->apiKey = Headers::sendable(trim($apiKey), 'The API key');
 
         return $this;
     }
@@ -110,7 +133,7 @@ class Factory
      */
     public function withAuthToken(#[SensitiveParameter] string $authToken): self
     {
-        $this->authToken = trim($authToken);
+        $this->authToken = Headers::sendable(trim($authToken), 'The auth token');
 
         return $this;
     }
@@ -180,13 +203,13 @@ class Factory
      */
     public function withBaseUrl(string $baseUrl): self
     {
-        $baseUrl = rtrim(trim($baseUrl), '/');
+        $root = self::apiRoot($baseUrl);
 
-        if ($baseUrl === '') {
+        if ($root === null) {
             return $this;
         }
 
-        return $this->withBaseUri(str_ends_with($baseUrl, '/v1') ? $baseUrl : $baseUrl.'/v1');
+        return $this->withBaseUri($root);
     }
 
     /**
@@ -195,6 +218,10 @@ class Factory
      */
     public function withTimeout(int|float $seconds): self
     {
+        if ($seconds < 0) {
+            throw new InvalidArgumentException('withTimeout() takes 0 or more seconds.');
+        }
+
         $this->timeout = $seconds;
 
         return $this;
@@ -206,6 +233,10 @@ class Factory
      */
     public function withConnectTimeout(int|float $seconds): self
     {
+        if ($seconds < 0) {
+            throw new InvalidArgumentException('withConnectTimeout() takes 0 or more seconds.');
+        }
+
         $this->connectTimeout = $seconds;
 
         return $this;
@@ -213,8 +244,8 @@ class Factory
 
     /**
      * Sets how many times a failed request is sent again: connection failures and timeouts, a RetryableException
-     * from a middleware, and the statuses worth retrying (408, 409, 429, 5xx, or what `x-should-retry` says).
-     * Defaults to 0; 2 is what the official SDKs use.
+     * from a middleware, and the statuses worth retrying (408, 409, 429, 5xx, or what `x-should-retry` says), but
+     * never an error that says the request was carried out (`workspace_created_incomplete`). Defaults to 0; 2 is what the official SDKs use.
      */
     public function withMaxRetries(int $retries): self
     {
@@ -223,6 +254,54 @@ class Factory
         }
 
         $this->maxRetries = $retries;
+
+        return $this;
+    }
+
+    /**
+     * Finishes the Messages turns that stop early (Resumable Messages, beta): when a response stops at `max_tokens`, at
+     * the server timeout or with `pause_turn`, and the API gives a token to resume it, the client sends the request that
+     * carries it on, and the call gives one reply, streamed or not, with the usage of every request. The API bills each
+     * of them, so it takes a limit: the most times one turn is resumed, a check asked before each resume, or both. A turn
+     * that reaches it, or gets no token, comes back as it is.
+     *
+     * A resuming request has the client's own retries (`withMaxRetries()`); one that fails for good throws its error, and
+     * the turn is lost: the check sees each paused turn before that, so it can save it. `max_tokens` and the timeouts are
+     * each request's. It leaves out one call with `resumption: ['type' => 'disabled']`, a request whose
+     * `thread` you set yourself (a message thread's turns and a tool runner's are resumed), token counts and batches, and
+     * can't be combined with `RefusalFallbackMiddleware`.
+     *
+     * @param  (callable(PausedTurn): bool)|null  $shouldResume
+     */
+    public function withAutoResume(?int $maxResumes = null, ?callable $shouldResume = null): self
+    {
+        $this->autoResume = new AutoResume($maxResumes, $shouldResume === null ? null : $shouldResume(...));
+
+        return $this;
+    }
+
+    /**
+     * Authenticates with OAuth credentials rather than a key or a token: workload identity federation, a profile, or a
+     * token provider of your own (`Credentials::workloadIdentity()`, `fromProfile()`, `fromEnvironment()`, `token()`).
+     * Each attempt fetches its token then, and a 401 is sent once more with another, when there is one. A key or a token
+     * beside them throws when the client is built; a platform replaces them.
+     */
+    public function withCredentials(Credentials $credentials): self
+    {
+        $this->credentials = $credentials;
+
+        return $this;
+    }
+
+    /**
+     * Sends the requests to a platform other than Anthropic's own API: Microsoft Foundry, Claude Platform on AWS, Amazon
+     * Bedrock (its Messages endpoint or InvokeModel) or Claude Models on Google Cloud (Anthropic or Google managed). Its
+     * API root, credential and workspace replace the factory's base URI, API key, auth token and workspace, whenever they
+     * were set, so no first-party credential reaches its host; its request step runs after every middleware of yours.
+     */
+    public function withPlatform(Platform $platform): self
+    {
+        $this->platform = $platform;
 
         return $this;
     }
@@ -237,6 +316,7 @@ class Factory
     public function withMiddleware(callable $middleware): self
     {
         $this->middleware[] = $middleware(...);
+        $this->fallsBackOnRefusals = $this->fallsBackOnRefusals || $middleware instanceof RefusalFallbackMiddleware;
 
         return $this;
     }
@@ -280,9 +360,9 @@ class Factory
     /**
      * Adds a custom HTTP header to the requests.
      */
-    public function withHttpHeader(string $name, string $value): self
+    public function withHttpHeader(string $name, #[SensitiveParameter] string $value): self
     {
-        $this->headers[$name] = $value;
+        $this->headers[$name] = Headers::sendable($value, "The [{$name}] header");
 
         return $this;
     }
@@ -301,9 +381,10 @@ class Factory
      * Applies a configuration array, as a framework's config file holds one: `api_key`, `auth_token` (used only
      * without a key: one credential, as in the official SDKs), `workspace_id`, `api_version`, `base_url` (the official
      * SDKs' `ANTHROPIC_BASE_URL`, without `/v1`) or `base_uri` (the full API root), `betas` (a list or a comma-separated
-     * string, sent as `anthropic-beta`), `timeout` and `connect_timeout` (seconds), `max_retries`, `middleware` (one
-     * callable or a list), `http_client` and `headers` (applied last). A null, false or blank value keeps the default
-     * (so `getenv()` of an unset variable does), and so does a timeout of 0. A credential replaces the one set before;
+     * string, sent as `anthropic-beta`), `timeout` and `connect_timeout` (seconds), `max_retries`, `max_resumes` (the
+     * limit of `withAutoResume()`), `middleware` (one callable or a list), `http_client` and `headers` (applied last). A
+     * null, false or blank value keeps the default (so `getenv()` of an unset variable does), and so does 0 for a timeout
+     * or `max_resumes`. A credential replaces the one set before;
      * an unknown key, a value of the wrong type, both base keys together and a timeout beside an `http_client` throw,
      * before anything is applied.
      *
@@ -327,6 +408,10 @@ class Factory
         $baseUri = self::configString($config['base_uri'] ?? null, 'base_uri');
         $baseUrl = self::configString($config['base_url'] ?? null, 'base_url');
 
+        foreach (['api_key' => $apiKey, 'auth_token' => $authToken, 'workspace_id' => $workspaceId] as $key => $value) {
+            Headers::sendable($value ?? '', "The [{$key}] config value");
+        }
+
         if ($baseUri !== null && $baseUrl !== null) {
             throw new InvalidArgumentException('Set base_uri (the full API root) or base_url (without /v1), not both.');
         }
@@ -334,7 +419,8 @@ class Factory
         $betas = self::configBetas($config['betas'] ?? null);
         $timeout = self::configSeconds($config['timeout'] ?? null, 'timeout');
         $connectTimeout = self::configSeconds($config['connect_timeout'] ?? null, 'connect_timeout');
-        $maxRetries = self::configRetries($config['max_retries'] ?? null);
+        $maxRetries = self::configCount($config['max_retries'] ?? null, 'max_retries');
+        $maxResumes = self::configCount($config['max_resumes'] ?? null, 'max_resumes');
         $middleware = self::configMiddleware($config['middleware'] ?? null);
         $headers = self::configHeaders($config['headers'] ?? null);
         $httpClient = $config['http_client'] ?? null;
@@ -386,6 +472,10 @@ class Factory
 
         if ($maxRetries !== null) {
             $this->withMaxRetries($maxRetries);
+        }
+
+        if ($maxResumes !== null && $maxResumes > 0) {
+            $this->withAutoResume($maxResumes);
         }
 
         foreach ($middleware as $entry) {
@@ -440,7 +530,7 @@ class Factory
             }
 
             if (trim($beta) !== '') {
-                $names[] = trim($beta);
+                $names[] = Headers::sendable(trim($beta), 'Each beta in the [betas] config value');
             }
         }
 
@@ -464,23 +554,23 @@ class Factory
     }
 
     /**
-     * The retry count: a whole number of 0 or more, or null for none.
+     * A count: a whole number of 0 or more, or null for none.
      */
-    private static function configRetries(mixed $retries): ?int
+    private static function configCount(mixed $count, string $key): ?int
     {
-        if ($retries === null) {
+        if ($count === null) {
             return null;
         }
 
-        if (is_int($retries) && $retries >= 0) {
-            return $retries;
+        if (is_int($count) && $count >= 0) {
+            return $count;
         }
 
-        if (is_string($retries) && ctype_digit(trim($retries))) {
-            return (int) trim($retries);
+        if (is_string($count) && ctype_digit(trim($count))) {
+            return (int) trim($count);
         }
 
-        throw new InvalidArgumentException('The [max_retries] config value must be a whole number of 0 or more.');
+        throw new InvalidArgumentException("The [{$key}] config value must be a whole number of 0 or more.");
     }
 
     /**
@@ -544,7 +634,7 @@ class Factory
             }
 
             if ($value !== null && trim((string) $value) !== '') {
-                $values[$name] = (string) $value;
+                $values[$name] = Headers::sendable((string) $value, "The [{$name}] header");
             }
         }
 
@@ -560,23 +650,57 @@ class Factory
             throw new InvalidArgumentException('withTimeout() and withConnectTimeout() apply to the HTTP client the factory builds: set the timeouts on the client you passed to withHttpClient() instead.');
         }
 
+        if ($this->autoResume !== null && $this->fallsBackOnRefusals) {
+            throw new InvalidArgumentException('withAutoResume() (`max_resumes` in a config) and RefusalFallbackMiddleware can\'t be combined: send the `fallbacks` parameter for refusals where the API takes it, or leave one of them out.');
+        }
+
+        // a platform authenticates its own way, so credentials only reach Anthropic's own API
+        $credentials = $this->platform === null ? $this->credentials : null;
+
+        if ($credentials !== null && (($this->apiKey !== null && $this->apiKey !== '') || ($this->authToken !== null && $this->authToken !== ''))) {
+            throw new InvalidArgumentException('Pass the factory one credential: an API key, an auth token or credentials.');
+        }
+
         $headers = Headers::create();
 
-        if ($this->apiKey !== null) {
+        // A platform authenticates its own way, so the first-party credential never goes to its host.
+        if ($this->apiKey !== null && $this->platform === null) {
             $headers = Headers::withAuthorization(ApiKey::from($this->apiKey));
         }
 
-        if ($this->authToken !== null && $this->authToken !== '') {
+        if ($this->authToken !== null && $this->authToken !== '' && $this->platform === null) {
             $headers = $headers->withCustomHeader('Authorization', 'Bearer '.$this->authToken);
         }
 
         $headers = $headers->withCustomHeader('anthropic-version', $this->apiVersion ?: '2023-06-01');
 
         foreach ($this->headers as $name => $value) {
-            $headers = $headers->withCustomHeader($name, $value);
+            // a platform sends its own credential and names its own workspace
+            if ($this->platform === null || ! in_array(strtolower($name), ['x-api-key', 'authorization', 'anthropic-workspace-id'], true)) {
+                $headers = $headers->withCustomHeader($name, $value);
+            }
         }
 
-        $baseUri = BaseUri::from($this->baseUri ?: 'api.anthropic.com/v1');
+        foreach ($this->platform?->headers() ?? [] as $name => $value) {
+            $headers = $headers->withCustomHeader($name, Headers::sendable($value, "The platform's [{$name}] header"));
+        }
+
+        // a profile's workspace, unless one of yours was set
+        foreach ($credentials?->headers() ?? [] as $name => $value) {
+            if (! array_key_exists(strtolower($name), array_change_key_case($this->headers))) {
+                $headers = $headers->withCustomHeader($name, Headers::sendable($value, "The credentials' [{$name}] header"));
+            }
+        }
+
+        $baseUri = BaseUri::from($this->platform?->baseUri() ?? ($this->baseUri ?: self::apiRoot($credentials?->baseUrl()) ?? 'api.anthropic.com/v1'));
+
+        // the platform's or the credentials' step runs innermost, after every middleware of the caller's
+        $middleware = $this->middleware;
+        $innermost = $this->platform?->middleware() ?? $credentials?->middleware();
+
+        if ($innermost !== null) {
+            $middleware[] = $innermost;
+        }
 
         $queryParams = QueryParams::create();
         foreach ($this->queryParams as $name => $value) {
@@ -589,9 +713,24 @@ class Factory
         $sendAsync = $this->makeStreamHandler($client);
 
         // Timeouts exist only for the Guzzle client built here (make() refuses them beside yours), so only theirs are known.
-        $transporter = new HttpTransporter($client, $baseUri, $headers, $queryParams, $sendAsync, $this->maxRetries, $this->middleware, $this->logger, $this->retrySleep, $this->timeout, $this->connectTimeout, $this->streamCompletionHandler);
+        $transporter = new HttpTransporter($client, $baseUri, $headers, $queryParams, $sendAsync, $this->maxRetries, $middleware, $this->logger, $this->retrySleep, $this->timeout, $this->connectTimeout, $this->streamCompletionHandler, $this->autoResume);
 
         return new Client($transporter);
+    }
+
+    /**
+     * A base URL as `withBaseUrl()` takes it (the official SDKs' meaning, without `/v1`), as the API root; null when
+     * it's blank.
+     */
+    private static function apiRoot(?string $baseUrl): ?string
+    {
+        $baseUrl = rtrim(trim($baseUrl ?? ''), '/');
+
+        if ($baseUrl === '') {
+            return null;
+        }
+
+        return str_ends_with($baseUrl, '/v1') ? $baseUrl : $baseUrl.'/v1';
     }
 
     /**
@@ -623,7 +762,17 @@ class Factory
         }
 
         if ($client instanceof GuzzleClient) {
-            return fn (RequestInterface $request): ResponseInterface => $client->send($request, ['stream' => true]);
+            // No redirect is followed, as sendRequest() follows none: one would take the key and the body to another host.
+            $options = ['stream' => true, 'allow_redirects' => false];
+            $timeout = $client->getConfig('timeout');
+
+            // Guzzle 8, which NetworkException came with, lets a stream be silent for 60 seconds whatever its timeout is,
+            // unless it's told otherwise; Guzzle 7 for its timeout.
+            if (class_exists(NetworkException::class) && is_numeric($timeout) && $timeout > 0 && $client->getConfig('read_timeout') === null) {
+                $options['read_timeout'] = (float) $timeout;
+            }
+
+            return fn (RequestInterface $request): ResponseInterface => $client->send($request, $options);
         }
 
         if ($client instanceof Psr18Client) { // @phpstan-ignore-line

@@ -231,6 +231,17 @@ class StreamHandler
      */
     private function createResponse(RequestInterface $request, array $options, $stream, array $hdrs, ?float $startTime): PromiseInterface
     {
+        // When PHP follows redirects itself, it returns the headers of every hop.
+        if (!empty($options['stream_context']['http']['follow_location'])) {
+            for ($i = \count($hdrs) - 1; $i > 0; --$i) {
+                if (HeaderProcessor::isStatusLineCandidate($hdrs[$i])) {
+                    $hdrs = \array_slice($hdrs, $i);
+
+                    break;
+                }
+            }
+        }
+
         try {
             [$ver, $status, $reason, $headers] = HeaderProcessor::parseHeaders($hdrs);
         } catch (\Throwable $e) {
@@ -311,7 +322,8 @@ class StreamHandler
             $normalizedKeys = Utils::normalizeHeaderKeys($headers);
             if (isset($normalizedKeys['content-encoding'])) {
                 $encoding = $headers[$normalizedKeys['content-encoding']];
-                if ($encoding[0] === 'gzip' || $encoding[0] === 'deflate') {
+                $contentCoding = Psr7\Utils::asciiToLower($encoding[0]);
+                if ($contentCoding === 'gzip' || $contentCoding === 'deflate') {
                     $stream = new Psr7\InflateStream(Psr7\Utils::streamFor($stream));
                     $headers['x-encoded-content-encoding'] = $headers[$normalizedKeys['content-encoding']];
 
@@ -323,7 +335,11 @@ class StreamHandler
                     // drop the now-unknown Content-Length header.
                     if (isset($normalizedKeys['content-length'])) {
                         $headers['x-encoded-content-length'] = $headers[$normalizedKeys['content-length']];
-                        unset($headers[$normalizedKeys['content-length']]);
+                        foreach (\array_keys($headers) as $name) {
+                            if (Psr7\Utils::caselessEquals((string) $name, 'Content-Length')) {
+                                unset($headers[$name]);
+                            }
+                        }
                     }
                 }
             }
@@ -444,7 +460,7 @@ class StreamHandler
         }
 
         $params = [];
-        $context = $this->getDefaultContext($request);
+        $context = $this->getDefaultContext($request, $options);
 
         if (isset($options['on_headers']) && !\is_callable($options['on_headers'])) {
             throw new \InvalidArgumentException('on_headers must be callable');
@@ -485,6 +501,33 @@ class StreamHandler
             $context = \array_replace_recursive($context, $options['stream_context']);
         }
 
+        // TLS version options given through stream_context can narrow the
+        // range of versions, not lower the crypto_method minimum.
+        if (isset($options['crypto_method']) && \is_array($context['ssl'])) {
+            $context['ssl'] = TlsVersion::withStreamMinimum('crypto_method', $options['crypto_method'], $context['ssl']);
+        }
+
+        // PHP 7.2 cannot enforce a minimum TLS version above 1.0 through a proxy.
+        if (
+            $scheme === 'https'
+            && !\defined('STREAM_CRYPTO_PROTO_TLSv1_2')
+            && isset($options['crypto_method'])
+            && !empty($context['http']['proxy'])
+            && TlsVersion::ordinal('crypto_method', $options['crypto_method']) > 10
+        ) {
+            throw new \InvalidArgumentException('Invalid crypto_method request option: minimum TLS version control through a proxy is not supported by your version of PHP');
+        }
+
+        // PHP lowers a TLS 1.3 minimum to TLS 1.2 when built without TLS 1.3.
+        if (
+            $scheme === 'https'
+            && isset($options['crypto_method'])
+            && TlsVersion::ordinal('crypto_method', $options['crypto_method']) === 13
+            && !TlsVersion::streamSupportsTls13()
+        ) {
+            throw new \InvalidArgumentException('Invalid crypto_method request option: TLS 1.3 not supported by your version of PHP');
+        }
+
         // Microsoft NTLM authentication only supported with curl handler
         if (isset($options['auth'][2]) && 'ntlm' === $options['auth'][2]) {
             throw new \InvalidArgumentException('Microsoft NTLM authentication only supported with curl handler');
@@ -505,11 +548,17 @@ class StreamHandler
         );
 
         return $this->createResource(
-            function () use ($uri, $contextResource, $context, $options, $request) {
+            function () use ($uri, $contextResource, $options, $request) {
                 $resource = @\fopen((string) $uri->withFragment(''), 'r', false, $contextResource);
 
                 if (false === $resource) {
-                    throw new ConnectException(sprintf('Connection refused for URI %s', Psr7\Utils::redactUserInfo($uri)), $request, null, $context);
+                    throw new ConnectException(sprintf('Connection refused for URI %s', Psr7\Utils::redactUserInfo($uri)), $request);
+                }
+
+                // PHP's HTTP wrapper takes the end of the stream for the end of
+                // the header block.
+                if (\stream_get_meta_data($resource)['eof']) {
+                    throw new RequestException('The connection closed before a complete response header block was received', $request);
                 }
 
                 if (isset($options['read_timeout'])) {
@@ -657,8 +706,14 @@ class StreamHandler
         return $value;
     }
 
-    private function getDefaultContext(RequestInterface $request): array
+    private function getDefaultContext(RequestInterface $request, array $options): array
     {
+        $http = \is_array($options['stream_context'] ?? null) ? ($options['stream_context']['http'] ?? null) : null;
+        $raw = \is_array($http) && (\array_key_exists('header', $http) || \array_key_exists('content', $http));
+        // PHP sends the buffered body as is and cannot chunk it.
+        $provisional = !$raw && !empty($options['_provisional_transfer_encoding']) && 'chunked' === $request->getHeaderLine('Transfer-Encoding');
+        $managed = !$raw && ($provisional || !$request->hasHeader('Transfer-Encoding'));
+
         $headers = '';
         foreach ($request->getHeaders() as $name => $value) {
             // A first-class Proxy-Authorization header is proxy-scoped. Keep
@@ -672,6 +727,9 @@ class StreamHandler
                 continue;
             }
 
+            $omitted = ($managed && Psr7\Utils::caselessEquals((string) $name, 'Content-Length'))
+                || ($provisional && Psr7\Utils::caselessEquals((string) $name, 'Transfer-Encoding'));
+
             foreach ($value as $val) {
                 $val = (string) $val;
                 if (\strpbrk("$name$val", "\r\n\0") !== false) {
@@ -682,7 +740,9 @@ class StreamHandler
                     throw new RequestException('Request header names must be valid HTTP tokens.', $request);
                 }
 
-                $headers .= "$name: $val\r\n";
+                if (!$omitted) {
+                    $headers .= "$name: $val\r\n";
+                }
             }
         }
 
@@ -700,6 +760,27 @@ class StreamHandler
         ];
 
         $body = (string) $request->getBody();
+
+        if ($managed) {
+            $size = \strlen($body);
+
+            // A server reads no more of the body than its Content-Length.
+            if (1 === \preg_match('/^(\d+)(?:[ \t]*,[ \t]*\1)*$/D', $request->getHeaderLine('Content-Length'), $matches) && (float) $matches[1] < $size) {
+                $size = (int) $matches[1];
+                $body = \substr($body, 0, $size);
+            }
+
+            if (
+                '' !== $body
+                || $request->hasHeader('Content-Length')
+                || Psr7\Utils::caselessEquals('PUT', $request->getMethod())
+                || Psr7\Utils::caselessEquals('POST', $request->getMethod())
+            ) {
+                // PHP before 7.3.16 and 7.4.4 takes this text in a later
+                // header value for the length.
+                $context['http']['header'] = "Content-Length: $size\r\n".$context['http']['header'];
+            }
+        }
 
         if ('' !== $body) {
             $context['http']['content'] = $body;
@@ -1086,18 +1167,8 @@ class StreamHandler
      */
     private function add_crypto_method(RequestInterface $request, array &$options, $value, array &$params): void
     {
-        if (
-            $value === \STREAM_CRYPTO_METHOD_TLSv1_0_CLIENT
-            || $value === \STREAM_CRYPTO_METHOD_TLSv1_1_CLIENT
-            || $value === \STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT
-            || (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT') && $value === \STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)
-        ) {
-            $options['http']['crypto_method'] = $value;
-
-            return;
-        }
-
-        throw new \InvalidArgumentException('Invalid crypto_method request option: unknown version provided');
+        // The minimum is applied once the stream_context option is merged.
+        TlsVersion::ordinal('crypto_method', $value);
     }
 
     /**
@@ -1237,7 +1308,7 @@ class StreamHandler
         static $args = ['severity', 'message', 'message_code', 'bytes_transferred', 'bytes_max'];
 
         $value = Utils::debugResource($value);
-        $ident = $request->getMethod().' '.$request->getUri()->withFragment('');
+        $ident = $request->getMethod().' '.Psr7\Utils::redactUserInfo($request->getUri()->withFragment(''));
         self::addNotification(
             $params,
             static function (int $code, ...$passed) use ($ident, $value, $map, $args): void {

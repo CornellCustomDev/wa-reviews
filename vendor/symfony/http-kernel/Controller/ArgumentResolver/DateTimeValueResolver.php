@@ -40,7 +40,7 @@ final class DateTimeValueResolver implements ValueResolverInterface
         $value = $request->attributes->get($argument->getName());
         $class = \DateTimeInterface::class === $argument->getType() ? \DateTimeImmutable::class : $argument->getType();
 
-        if (!$value) {
+        if (null === $value || '' === $value) {
             if ($argument->isNullable()) {
                 return [null];
             }
@@ -64,7 +64,7 @@ final class DateTimeValueResolver implements ValueResolverInterface
         if (null !== $format) {
             try {
                 $date = $class::createFromFormat($format, $value, $this->clock?->now()->getTimeZone());
-            } catch (\ValueError) {
+            } catch (\Exception|\ValueError) {
                 $date = false;
             }
 
@@ -78,6 +78,11 @@ final class DateTimeValueResolver implements ValueResolverInterface
             try {
                 $date = new $class($value, $this->clock?->now()->getTimeZone());
             } catch (\Exception) {
+                $date = false;
+            }
+
+            $parsed = date_parse($value);
+            if (\in_array('The parsed date was invalid', $parsed['warnings'], true) && false !== $parsed['year'] && $parsed['day'] <= 31) {
                 $date = false;
             }
         }

@@ -16,6 +16,7 @@ use Symfony\Component\Mime\Encoder\ContentEncoderInterface;
 use Symfony\Component\Mime\Encoder\EightBitContentEncoder;
 use Symfony\Component\Mime\Encoder\QpContentEncoder;
 use Symfony\Component\Mime\Exception\InvalidArgumentException;
+use Symfony\Component\Mime\Exception\RuntimeException;
 use Symfony\Component\Mime\Header\Headers;
 
 /**
@@ -38,6 +39,7 @@ class TextPart extends AbstractPart
     private ?string $name = null;
     private string $encoding;
     private ?bool $seekable = null;
+    private bool $readFailed;
 
     /**
      * @param resource|string|File $body Use a File instance to defer loading the file until rendering
@@ -136,11 +138,20 @@ class TextPart extends AbstractPart
             return $this->body;
         }
 
-        if ($this->seekable) {
-            rewind($this->body);
+        $this->rewindBody();
+
+        $body = '';
+        while ('' !== $chunk = fread($this->body, 16372)) {
+            if (false === $chunk) {
+                throw new RuntimeException('Unable to read the content stream.');
+            }
+            $body .= $chunk;
+        }
+        if (!feof($this->body)) {
+            throw new RuntimeException('Unable to read the content stream.');
         }
 
-        return (string) stream_get_contents($this->body);
+        return $body;
     }
 
     public function bodyToString(): string
@@ -158,9 +169,7 @@ class TextPart extends AbstractPart
 
             yield from $this->getEncoder()->encodeByteStream($handle);
         } elseif (null !== $this->seekable) {
-            if ($this->seekable) {
-                rewind($this->body);
-            }
+            $this->rewindBody();
             yield from $this->getEncoder()->encodeByteStream($this->body);
         } else {
             yield $this->getEncoder()->encodeString($this->body);
@@ -236,6 +245,29 @@ class TextPart extends AbstractPart
         }
 
         return 'quoted-printable';
+    }
+
+    private function rewindBody(): void
+    {
+        if (!$this->seekable && 'form-data' !== $this->disposition) {
+            $copy = fopen('php://temp', 'r+');
+            $readFailed = $this->readFailed ?? false;
+            while (!$readFailed && !feof($this->body)) {
+                $readFailed = false === ($data = fread($this->body, 16372)) || \strlen($data) !== fwrite($copy, $data);
+            }
+            if ($readFailed) {
+                // the bytes read before the failure are lost, so the next attempts must fail too
+                $this->readFailed = true;
+
+                throw new RuntimeException('Unable to copy the message body stream.');
+            }
+            $this->body = $copy;
+            $this->seekable = true;
+        }
+
+        if ($this->seekable && !rewind($this->body)) {
+            throw new RuntimeException('Unable to rewind the content stream.');
+        }
     }
 
     public function __serialize(): array

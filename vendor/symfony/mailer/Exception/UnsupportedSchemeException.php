@@ -42,7 +42,7 @@ class UnsupportedSchemeException extends LogicException
         ],
         'mailersend' => [
             'class' => Bridge\MailerSend\Transport\MailerSendTransportFactory::class,
-            'package' => 'symfony/mailersend-mailer',
+            'package' => 'symfony/mailer-send-mailer',
         ],
         'mailgun' => [
             'class' => Bridge\Mailgun\Transport\MailgunTransportFactory::class,
@@ -102,7 +102,7 @@ class UnsupportedSchemeException extends LogicException
         ],
     ];
 
-    public function __construct(Dsn $dsn, ?string $name = null, array $supported = [])
+    public function __construct(#[\SensitiveParameter] Dsn $dsn, ?string $name = null, array $supported = [])
     {
         $provider = $dsn->getScheme();
         if (false !== $pos = strpos($provider, '+')) {

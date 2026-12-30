@@ -200,6 +200,7 @@ use Aws\AwsClient;
  *     SourceLocationName?: string,
  *     VodSourceName?: string,
  *     AudienceMedia?: list<array{Audience?: string, AlternateMedia?: list<array>, ...}>,
+ *     Scte35Markers?: array{ProgramStartEndMarkers?: array{SegmentationUpidType?: int, SegmentationUpid?: string, ...}, ...},
  *     Tags?: array<string, string>,
  *     ...,
  * } $args = [])
@@ -232,6 +233,7 @@ use Aws\AwsClient;
  *     SourceLocationName?: string,
  *     VodSourceName?: string,
  *     AudienceMedia?: list<array{Audience?: string, AlternateMedia?: list<array>, ...}>,
+ *     Scte35Markers?: array{ProgramStartEndMarkers?: array{SegmentationUpidType?: int, SegmentationUpid?: string, ...}, ...},
  *     Tags?: array<string, string>,
  *     ...,
  * } $args = [])
@@ -426,7 +428,7 @@ use Aws\AwsClient;
  * @method \Aws\Result putFunction(array $args = [])
  * @phpstan-method \Aws\Result putFunction(array{
  *     FunctionId?: string,
- *     FunctionType?: 'AWS_SERVICE_REQUEST'|'CONCURRENT_EXECUTOR'|'CUSTOM_OUTPUT'|'HLS_TAG_PROCESSOR'|'HTTP_REQUEST'|'SEQUENTIAL_EXECUTOR'|'VAST_REQUEST',
+ *     FunctionType?: 'AWS_SERVICE_REQUEST'|'CONCURRENT_EXECUTOR'|'CUSTOM_OUTPUT'|'DASH_NODE_PROCESSOR'|'HLS_TAG_PROCESSOR'|'HTTP_REQUEST'|'SEQUENTIAL_EXECUTOR'|'VAST_REQUEST',
  *     Description?: string,
  *     HttpRequestConfiguration?: array{
  *         Runtime?: 'JSONATA',
@@ -486,13 +488,20 @@ use Aws\AwsClient;
  *         RunCondition?: string,
  *         ...,
  *     },
+ *     DashNodeProcessorConfiguration?: array{
+ *         Runtime?: 'JSONATA',
+ *         Output?: array<string, string>,
+ *         NodeFilter?: list<'EVENT_SCTE_35_BINARY'|'EVENT_SCTE_35_SPLICE_INFO'>,
+ *         RunCondition?: string,
+ *         ...,
+ *     },
  *     Tags?: array<string, string>,
  *     ...,
  * } $args = [])
  * @method \GuzzleHttp\Promise\Promise putFunctionAsync(array $args = [])
  * @phpstan-method \GuzzleHttp\Promise\Promise putFunctionAsync(array{
  *     FunctionId?: string,
- *     FunctionType?: 'AWS_SERVICE_REQUEST'|'CONCURRENT_EXECUTOR'|'CUSTOM_OUTPUT'|'HLS_TAG_PROCESSOR'|'HTTP_REQUEST'|'SEQUENTIAL_EXECUTOR'|'VAST_REQUEST',
+ *     FunctionType?: 'AWS_SERVICE_REQUEST'|'CONCURRENT_EXECUTOR'|'CUSTOM_OUTPUT'|'DASH_NODE_PROCESSOR'|'HLS_TAG_PROCESSOR'|'HTTP_REQUEST'|'SEQUENTIAL_EXECUTOR'|'VAST_REQUEST',
  *     Description?: string,
  *     HttpRequestConfiguration?: array{
  *         Runtime?: 'JSONATA',
@@ -549,6 +558,13 @@ use Aws\AwsClient;
  *         Runtime?: 'JSONATA',
  *         Output?: array<string, string>,
  *         TagFilter?: list<'EXT-X-DATERANGE'>,
+ *         RunCondition?: string,
+ *         ...,
+ *     },
+ *     DashNodeProcessorConfiguration?: array{
+ *         Runtime?: 'JSONATA',
+ *         Output?: array<string, string>,
+ *         NodeFilter?: list<'EVENT_SCTE_35_BINARY'|'EVENT_SCTE_35_SPLICE_INFO'>,
  *         RunCondition?: string,
  *         ...,
  *     },
@@ -764,6 +780,7 @@ use Aws\AwsClient;
  *         ...,
  *     },
  *     AudienceMedia?: list<array{Audience?: string, AlternateMedia?: list<array>, ...}>,
+ *     Scte35Markers?: array{ProgramStartEndMarkers?: array{SegmentationUpidType?: int, SegmentationUpid?: string, ...}, ...},
  *     ...,
  * } $args = [])
  * @method \GuzzleHttp\Promise\Promise updateProgramAsync(array $args = [])
@@ -785,6 +802,7 @@ use Aws\AwsClient;
  *         ...,
  *     },
  *     AudienceMedia?: list<array{Audience?: string, AlternateMedia?: list<array>, ...}>,
+ *     Scte35Markers?: array{ProgramStartEndMarkers?: array{SegmentationUpidType?: int, SegmentationUpid?: string, ...}, ...},
  *     ...,
  * } $args = [])
  * @method \Aws\Result updateSourceLocation(array $args = [])

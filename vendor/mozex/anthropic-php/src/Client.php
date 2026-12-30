@@ -6,12 +6,18 @@ namespace Anthropic;
 
 use Anthropic\Contracts\ClientContract;
 use Anthropic\Contracts\TransporterContract;
+use Anthropic\Resources\Agents;
 use Anthropic\Resources\Batches;
 use Anthropic\Resources\Completions;
+use Anthropic\Resources\Environments;
 use Anthropic\Resources\Files;
 use Anthropic\Resources\Messages;
 use Anthropic\Resources\Models;
+use Anthropic\Resources\Organization;
 use Anthropic\Resources\Raw;
+use Anthropic\Resources\Sessions;
+use Anthropic\Resources\Skills;
+use Anthropic\Resources\UserProfiles;
 use Anthropic\Responses\Raw\RawResponse;
 use Anthropic\ValueObjects\ClientSettings;
 use SensitiveParameter;
@@ -76,6 +82,70 @@ class Client implements ClientContract
     public function files(): Files
     {
         return new Files($this->transporter);
+    }
+
+    /**
+     * Create, list, retrieve and delete custom skills and their versions.
+     *
+     * @see https://platform.claude.com/docs/en/build-with-claude/skills-guide
+     */
+    public function skills(): Skills
+    {
+        return new Skills($this->transporter);
+    }
+
+    /**
+     * Create, list, retrieve, update and delete the user profiles that attribute requests to end customers.
+     *
+     * @see https://platform.claude.com/docs/en/manage-claude/user-profiles
+     */
+    public function userProfiles(): UserProfiles
+    {
+        return new UserProfiles($this->transporter);
+    }
+
+    /**
+     * Create, list, retrieve, update and archive the agents Claude Managed Agents run, and list their versions.
+     *
+     * @see https://platform.claude.com/docs/en/managed-agents/agent-setup
+     */
+    public function agents(): Agents
+    {
+        return new Agents($this->transporter);
+    }
+
+    /**
+     * Create, list, retrieve, update, archive and delete the environments that sessions run in.
+     *
+     * @see https://platform.claude.com/docs/en/managed-agents/environments
+     */
+    public function environments(): Environments
+    {
+        return new Environments($this->transporter);
+    }
+
+    /**
+     * Start, list, retrieve, update, archive and delete the sessions of your agents, and manage what they have mounted.
+     *
+     * @see https://platform.claude.com/docs/en/managed-agents/sessions
+     */
+    public function sessions(): Sessions
+    {
+        return new Sessions($this->transporter);
+    }
+
+    /**
+     * The Admin API: the organization, its members, workspaces, invites, API keys, rate limits, service accounts,
+     * workload identity federation, external keys and compliance settings, and its usage and cost. It takes an Admin
+     * API key (`sk-ant-admin...`), an `org:admin` OAuth token, or a personal or service account key that isn't scoped
+     * to a workspace, so build the client with one; the service account and federation calls take only the
+     * `org:admin` token.
+     *
+     * @see https://platform.claude.com/docs/en/manage-claude/admin-api
+     */
+    public function organization(): Organization
+    {
+        return new Organization($this->transporter);
     }
 
     /**

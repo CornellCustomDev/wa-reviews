@@ -25,17 +25,19 @@ final class MessengerTransportListener implements EventSubscriberInterface
 {
     public function onMessage(MessageEvent $event): void
     {
-        if (!$event->isQueued()) {
-            return;
-        }
-
         $message = $event->getMessage();
         if (!$message instanceof Message || !$message->getHeaders()->has('X-Bus-Transport')) {
             return;
         }
 
+        if (!$event->isQueued()) {
+            $message->getHeaders()->remove('X-Bus-Transport');
+
+            return;
+        }
+
         $names = $message->getHeaders()->get('X-Bus-Transport')->getBody();
-        $names = array_map('trim', explode(',', $names));
+        $names = \array_map('trim', explode(',', $names));
         $event->addStamp(new TransportNamesStamp($names));
         $message->getHeaders()->remove('X-Bus-Transport');
     }

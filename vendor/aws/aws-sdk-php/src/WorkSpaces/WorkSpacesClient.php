@@ -148,6 +148,7 @@ use Aws\AwsClient;
  *     AgenticContextIds?: list<string>,
  *     WorkspaceEnforcedPolicyId?: string,
  *     AgentEnforcedPolicyId?: string,
+ *     AgenticManagementMode?: 'AMAZON_MANAGED'|'SELF_MANAGED',
  *     Tags?: list<array{Key?: string, Value?: string, ...}>,
  *     ...,
  * } $args = [])
@@ -161,6 +162,7 @@ use Aws\AwsClient;
  *     AgenticContextIds?: list<string>,
  *     WorkspaceEnforcedPolicyId?: string,
  *     AgentEnforcedPolicyId?: string,
+ *     AgenticManagementMode?: 'AMAZON_MANAGED'|'SELF_MANAGED',
  *     Tags?: list<array{Key?: string, Value?: string, ...}>,
  *     ...,
  * } $args = [])
@@ -308,6 +310,7 @@ use Aws\AwsClient;
  *         WorkspaceName?: string,
  *         Ipv6Address?: string,
  *         AgenticPersonaConfigurationId?: string,
+ *         IamProperties?: array,
  *         ...,
  *     }>,
  *     ...,
@@ -326,6 +329,7 @@ use Aws\AwsClient;
  *         WorkspaceName?: string,
  *         Ipv6Address?: string,
  *         AgenticPersonaConfigurationId?: string,
+ *         IamProperties?: array,
  *         ...,
  *     }>,
  *     ...,
@@ -1048,6 +1052,20 @@ use Aws\AwsClient;
  *     },
  *     ...,
  * } $args = [])
+ * @method \Aws\Result modifyWorkspaceIamProperties(array $args = [])
+ * @phpstan-method \Aws\Result modifyWorkspaceIamProperties(array{
+ *     ResourceId?: string,
+ *     WorkspaceIamRoleArn?: string,
+ *     PropertiesToDelete?: list<'WORKSPACE_IAM_ROLE_ARN'>,
+ *     ...,
+ * } $args = [])
+ * @method \GuzzleHttp\Promise\Promise modifyWorkspaceIamPropertiesAsync(array $args = [])
+ * @phpstan-method \GuzzleHttp\Promise\Promise modifyWorkspaceIamPropertiesAsync(array{
+ *     ResourceId?: string,
+ *     WorkspaceIamRoleArn?: string,
+ *     PropertiesToDelete?: list<'WORKSPACE_IAM_ROLE_ARN'>,
+ *     ...,
+ * } $args = [])
  * @method \Aws\Result modifyWorkspaceProperties(array $args = [])
  * @phpstan-method \Aws\Result modifyWorkspaceProperties(array{
  *     WorkspaceId?: string,
@@ -1093,9 +1111,15 @@ use Aws\AwsClient;
  * @method \GuzzleHttp\Promise\Promise rebootWorkspacesAsync(array $args = [])
  * @phpstan-method \GuzzleHttp\Promise\Promise rebootWorkspacesAsync(array{RebootWorkspaceRequests?: list<array{WorkspaceId?: string, ...}>, ...} $args = [])
  * @method \Aws\Result rebuildWorkspaces(array $args = [])
- * @phpstan-method \Aws\Result rebuildWorkspaces(array{RebuildWorkspaceRequests?: list<array{WorkspaceId?: string, ...}>, ...} $args = [])
+ * @phpstan-method \Aws\Result rebuildWorkspaces(array{
+ *     RebuildWorkspaceRequests?: list<array{WorkspaceId?: string, SelectedSnapshotTimestamp?: int|string|\DateTimeInterface, ...}>,
+ *     ...,
+ * } $args = [])
  * @method \GuzzleHttp\Promise\Promise rebuildWorkspacesAsync(array $args = [])
- * @phpstan-method \GuzzleHttp\Promise\Promise rebuildWorkspacesAsync(array{RebuildWorkspaceRequests?: list<array{WorkspaceId?: string, ...}>, ...} $args = [])
+ * @phpstan-method \GuzzleHttp\Promise\Promise rebuildWorkspacesAsync(array{
+ *     RebuildWorkspaceRequests?: list<array{WorkspaceId?: string, SelectedSnapshotTimestamp?: int|string|\DateTimeInterface, ...}>,
+ *     ...,
+ * } $args = [])
  * @method \Aws\Result registerWorkspaceDirectory(array $args = [])
  * @phpstan-method \Aws\Result registerWorkspaceDirectory(array{
  *     DirectoryId?: string,
@@ -1135,9 +1159,9 @@ use Aws\AwsClient;
  * @method \GuzzleHttp\Promise\Promise rejectAccountLinkInvitationAsync(array $args = [])
  * @phpstan-method \GuzzleHttp\Promise\Promise rejectAccountLinkInvitationAsync(array{LinkId?: string, ClientToken?: string, ...} $args = [])
  * @method \Aws\Result restoreWorkspace(array $args = [])
- * @phpstan-method \Aws\Result restoreWorkspace(array{WorkspaceId?: string, ...} $args = [])
+ * @phpstan-method \Aws\Result restoreWorkspace(array{WorkspaceId?: string, SelectedSnapshotTimestamp?: int|string|\DateTimeInterface, ...} $args = [])
  * @method \GuzzleHttp\Promise\Promise restoreWorkspaceAsync(array $args = [])
- * @phpstan-method \GuzzleHttp\Promise\Promise restoreWorkspaceAsync(array{WorkspaceId?: string, ...} $args = [])
+ * @phpstan-method \GuzzleHttp\Promise\Promise restoreWorkspaceAsync(array{WorkspaceId?: string, SelectedSnapshotTimestamp?: int|string|\DateTimeInterface, ...} $args = [])
  * @method \Aws\Result revokeIpRules(array $args = [])
  * @phpstan-method \Aws\Result revokeIpRules(array{GroupId?: string, UserRules?: list<string>, ...} $args = [])
  * @method \GuzzleHttp\Promise\Promise revokeIpRulesAsync(array $args = [])

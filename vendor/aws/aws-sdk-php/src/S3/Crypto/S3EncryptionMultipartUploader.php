@@ -126,9 +126,7 @@ class S3EncryptionMultipartUploader extends MultipartUploader
             $config,
             $this->instructionFileSuffix
         );
-        if ($this->strategy === null) {
-            $this->strategy = self::getDefaultStrategy();
-        }
+        $this->strategy ??= self::getDefaultStrategy();
         unset($config['@MetadataStrategy']);
 
         $config['prepare_data_source'] = $this->getEncryptingDataPreparer();
@@ -143,7 +141,7 @@ class S3EncryptionMultipartUploader extends MultipartUploader
 
     private function getEncryptingDataPreparer()
     {
-        return function() {
+        return function (): void {
             // Defer encryption work until promise is executed
             $envelope = new MetadataEnvelope();
 
@@ -153,7 +151,7 @@ class S3EncryptionMultipartUploader extends MultipartUploader
                 $this->provider,
                 $envelope
             ))->then(
-                function ($bodyStream) use ($envelope) {
+                function ($bodyStream) use ($envelope): array {
                     $params = $this->strategy->save(
                         $envelope,
                         $this->config['params']

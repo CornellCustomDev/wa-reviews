@@ -32,48 +32,33 @@ final class MultipartUploader extends AbstractMultipartUploader
     public const DEFAULT_CHECKSUM_CALCULATION_ALGORITHM = 'crc32';
     private const CHECKSUM_TYPE_FULL_OBJECT = 'FULL_OBJECT';
 
-    /** @var int */
     protected int $calculatedObjectSize;
 
-    /** @var StreamInterface */
-    private StreamInterface $body;
+    private readonly StreamInterface $body;
 
-    /** @var StreamInterface|string */
-    private StreamInterface|string $source;
+    private readonly StreamInterface|string $source;
 
     /**
      * For custom or default checksum.
-     *
-     * @var string|null
      */
     protected ?string $requestChecksum;
 
     /**
      * This will be used for custom or default checksum.
-     *
-     * @var string|null
      */
     protected ?string $requestChecksumAlgorithm;
 
-    /** @var bool */
     private bool $isFullObjectChecksum;
 
-    /** @var bool */
-    private bool $isResuming;
+    private readonly bool $isResuming;
 
-    /** @var ResumableUpload|null */
     private ?ResumableUpload $resumableUpload;
 
     /**
-     * @param S3ClientInterface $s3Client
-     * @param array $requestArgs
-     * @param string|StreamInterface $source
      * @param array $config
      *  - target_part_size_bytes: (int, optional)
      *  - request_checksum_calculation: (string, optional)
      *  - concurrency: (int, optional)
-     * @param TransferListenerNotifier|null $listenerNotifier
-     * @param ResumableUpload|null $resumableUpload
      */
     public function __construct(
         S3ClientInterface $s3Client,
@@ -83,9 +68,7 @@ final class MultipartUploader extends AbstractMultipartUploader
         ?TransferListenerNotifier $listenerNotifier = null,
         ?ResumableUpload $resumableUpload = null,
     ) {
-        if (!isset($config['request_checksum_calculation'])) {
-            $config['request_checksum_calculation'] = S3TransferManagerConfig::DEFAULT_REQUEST_CHECKSUM_CALCULATION;
-        }
+        $config['request_checksum_calculation'] ??= S3TransferManagerConfig::DEFAULT_REQUEST_CHECKSUM_CALCULATION;
 
         $uploadId = null;
         $partsCompleted = [];
@@ -126,8 +109,6 @@ final class MultipartUploader extends AbstractMultipartUploader
 
     /**
      * @inheritDoc
-     *
-     * @return PromiseInterface
      */
     protected function createMultipartOperation(): PromiseInterface
     {
@@ -165,15 +146,13 @@ final class MultipartUploader extends AbstractMultipartUploader
         );
 
         return $this->s3Client->executeAsync($command)
-            ->then(function (ResultInterface $result) {
+            ->then(function (ResultInterface $result): void {
                 $this->uploadId = $result['UploadId'];
             });
     }
 
     /**
      * Process a multipart upload operation.
-     *
-     * @return PromiseInterface
      */
     protected function processMultipartOperation(): PromiseInterface
     {
@@ -202,8 +181,6 @@ final class MultipartUploader extends AbstractMultipartUploader
 
     /**
      * @inheritDoc
-     *
-     * @return PromiseInterface
      */
     protected function completeMultipartOperation(): PromiseInterface
     {
@@ -228,7 +205,7 @@ final class MultipartUploader extends AbstractMultipartUploader
         );
 
         return $this->s3Client->executeAsync($command)
-            ->then(function (ResultInterface $result) {
+            ->then(function (ResultInterface $result): ResultInterface {
                 $this->operationCompleted($result);
 
                 // Clean resume file on completion
@@ -240,9 +217,6 @@ final class MultipartUploader extends AbstractMultipartUploader
             });
     }
 
-    /**
-     * @return PromiseInterface
-     */
     protected function abortMultipartOperation(): PromiseInterface
     {
         // When resume is enabled then we skip aborting.
@@ -262,8 +236,6 @@ final class MultipartUploader extends AbstractMultipartUploader
 
     /**
      * Sync upload method.
-     *
-     * @return UploadResult
      */
     public function upload(): UploadResult
     {
@@ -273,10 +245,6 @@ final class MultipartUploader extends AbstractMultipartUploader
     /**
      * Parses the source into an instance of
      * StreamInterface to be read.
-     *
-     * @param string|StreamInterface $source
-     *
-     * @return StreamInterface
      */
     private function parseBody(
         string|StreamInterface $source
@@ -292,7 +260,7 @@ final class MultipartUploader extends AbstractMultipartUploader
             }
             $body = new LazyOpenStream($source, 'r');
             // To make sure the resource is closed.
-            $this->onCompletionCallbacks[] = function () use ($body) {
+            $this->onCompletionCallbacks[] = function () use ($body): void {
                 $body->close();
             };
         } elseif ($source instanceof StreamInterface) {
@@ -310,8 +278,6 @@ final class MultipartUploader extends AbstractMultipartUploader
      * Evaluates if custom checksum has been provided,
      * and if so then, the values are placed in the
      * respective properties.
-     *
-     * @return void
      */
     private function evaluateCustomChecksum(): void
     {
@@ -335,13 +301,6 @@ final class MultipartUploader extends AbstractMultipartUploader
         }
     }
 
-    /**
-     * @param array $uploadPartCommandArgs
-     * @param int $partSize
-     * @param int $partsCount
-     *
-     * @return \Generator
-     */
     private function createUploadPartPromises(
         array $uploadPartCommandArgs,
         int $partSize,
@@ -446,7 +405,7 @@ final class MultipartUploader extends AbstractMultipartUploader
                         $command->toArray(),
                         $partData,
                     );
-                })->otherwise(function (Throwable $e) use ($partBody) {
+                })->otherwise(function (Throwable $e) use ($partBody): void {
                     $partBody->close();
                     $this->partFailed($e);
 
@@ -455,13 +414,6 @@ final class MultipartUploader extends AbstractMultipartUploader
         }
     }
 
-    /**
-     * @param int $partSize
-     * @param array $requestArgs
-     * @param array $partData
-     *
-     * @return void
-     */
     protected function partCompleted(
         int $partSize,
         array $requestArgs,
@@ -491,8 +443,6 @@ final class MultipartUploader extends AbstractMultipartUploader
 
     /**
      * Resume works just when the source is a file path and is enabled.
-     *
-     * @return bool
      */
     private function allowResume(): bool
     {
@@ -502,8 +452,6 @@ final class MultipartUploader extends AbstractMultipartUploader
 
     /**
      * Persist the current upload state to a resume file.
-     *
-     * @param array $partData
      */
     private function persistResumeState(array $partData): void
     {
@@ -543,9 +491,6 @@ final class MultipartUploader extends AbstractMultipartUploader
         $this->resumableUpload->toFile();
     }
 
-    /**
-     * @return int
-     */
     protected function getTotalSize(): int
     {
         if ($this->calculatedObjectSize > 0) {
@@ -555,11 +500,6 @@ final class MultipartUploader extends AbstractMultipartUploader
         return $this->body->getSize();
     }
 
-    /**
-     * @param ResultInterface $result
-     *
-     * @return UploadResult
-     */
     protected function createResponse(ResultInterface $result): UploadResult
     {
         return new UploadResult(
@@ -567,12 +507,6 @@ final class MultipartUploader extends AbstractMultipartUploader
         );
     }
 
-    /**
-     * @param StreamInterface $stream
-     * @param array $data
-     *
-     * @return StreamInterface
-     */
     private function decorateWithHashes(
         StreamInterface $stream,
         array &$data
@@ -580,7 +514,7 @@ final class MultipartUploader extends AbstractMultipartUploader
     {
         // Decorate source with a hashing stream
         $hash = new PhpHash('sha256');
-        return new HashingStream($stream, $hash, function ($result) use (&$data) {
+        return new HashingStream($stream, $hash, function ($result) use (&$data): void {
             $data['ContentSHA256'] = bin2hex($result);
         });
     }

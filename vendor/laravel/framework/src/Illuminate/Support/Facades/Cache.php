@@ -93,17 +93,21 @@ class Cache extends Facade
      */
     public static function spy()
     {
+        if (static::$usesDouble) {
+            return static::getDouble() ?? static::createFreshDouble()->passthru();
+        }
+
         if (! static::isMock()) {
             $class = static::getMockableClass();
             $instance = static::getFacadeRoot();
 
             if ($class && $instance) {
-                return tap(Mockery::spy($instance)->makePartial(), function ($spy) {
+                return tap(Mockery::spy($instance)->makePartial(), function ($spy): void {
                     static::swap($spy);
                 });
             }
 
-            return tap($class ? Mockery::spy($class) : Mockery::spy(), function ($spy) {
+            return tap($class ? Mockery::spy($class) : Mockery::spy(), function ($spy): void {
                 static::swap($spy);
             });
         }

@@ -6,6 +6,7 @@ use Aws\CacheInterface;
 use Aws\ConfigurationProviderInterface;
 use Aws\Endpoint\UseFipsEndpoint\Exception\ConfigurationException;
 use GuzzleHttp\Promise;
+use GuzzleHttp\Promise\PromiseInterface;
 
 /**
  * A configuration provider is a function that returns a promise that is
@@ -63,8 +64,6 @@ class ConfigurationProvider extends AbstractConfigurationProvider
      * This provider is automatically wrapped in a memoize function that caches
      * previously provided config options.
      *
-     * @param array $config
-     *
      * @return callable
      */
     public static function defaultProvider(array $config = [])
@@ -79,7 +78,7 @@ class ConfigurationProvider extends AbstractConfigurationProvider
         $configProviders[] = self::fallback($config['region']);
 
         $memo = self::memoize(
-            call_user_func_array([ConfigurationProvider::class, 'chain'], $configProviders)
+            call_user_func_array(ConfigurationProvider::chain(...), $configProviders)
         );
 
         if (isset($config['use_fips_endpoint'])
@@ -165,7 +164,7 @@ class ConfigurationProvider extends AbstractConfigurationProvider
      */
     public static function fallback($region)
     {
-        return function () use ($region) {
+        return function () use ($region): PromiseInterface {
             $isFipsPseudoRegion = strpos($region, 'fips-') !== false
                 || strpos($region, '-fips') !== false;
             if ($isFipsPseudoRegion){

@@ -60,25 +60,23 @@ class RetryMiddleware
         504 => true,
     ];
 
-    private float $baseDelayMs;
-    private bool $collectStats;
-    private ?\Closure $customDecider;
-    private ?\Closure $delayer;
-    private ?float $exponentialBase;
-    private int $maxAttempts;
-    private int $maxBackoffMs;
+    private readonly float $baseDelayMs;
+    private readonly bool $collectStats;
+    private readonly ?\Closure $customDecider;
+    private readonly ?\Closure $delayer;
+    private readonly ?float $exponentialBase;
+    private readonly int $maxAttempts;
+    private readonly int $maxBackoffMs;
     private string $mode;
-    private \Closure $nextHandler;
-    private array $options;
-    private QuotaManager $quotaManager;
+    private readonly \Closure $nextHandler;
+    private readonly array $options;
+    private readonly QuotaManager $quotaManager;
     private ?RateLimiter $rateLimiter = null;
-    private ?string $service;
+    private readonly ?string $service;
 
     public static function wrap(ConfigurationInterface $config, array $options): \Closure
     {
-        if (!isset($options['quota_manager'])) {
-            $options['quota_manager'] = new QuotaManager();
-        }
+        $options['quota_manager'] ??= new QuotaManager();
 
         if ($config->getMode() === 'adaptive'
             && !isset($options['rate_limiter'])
@@ -86,7 +84,7 @@ class RetryMiddleware
             $options['rate_limiter'] = new RateLimiter();
         }
 
-        return function (callable $handler) use ($config, $options) {
+        return function (callable $handler) use ($config, $options): static {
             return new static($config, $handler, $options);
         };
     }
@@ -302,7 +300,7 @@ class RetryMiddleware
             $max = mt_getrandmax();
             try {
                 $jitter = random_int(0, $max) / $max;
-            } catch (\Exception $_) {
+            } catch (\Exception) {
                 $jitter = mt_rand(0, $max) / $max;
             }
         }
